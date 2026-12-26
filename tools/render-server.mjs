@@ -10,6 +10,7 @@ import {randomBytes, createHash} from 'node:crypto'
 let __dirname = path.dirname(fileURLToPath(import.meta.url))
 let ROOT = path.resolve(__dirname, '..')
 let INDEX = path.join(ROOT, 'index.html')
+let VERSION = fs.readFileSync(path.join(ROOT, 'shared', 'version.js'), 'utf8').match(/'([^']+)'/)[1]
 let argv = process.argv.slice(2)
 let argVal = (name, def) => { let i = argv.indexOf(name); return i >= 0 && i+1 < argv.length ? argv[i+1] : def }
 let PORT = parseInt(argVal('--port', process.env.BOOMBAR_PORT || '17777'), 10)
@@ -53,9 +54,9 @@ function sanitizeName(s) {
 }
 
 function uniqueOutput(base) {
-  let p = path.join(OUT_DIR, `${base}-visualizer.mp4`)
+  let p = path.join(OUT_DIR, `${base}-boombar-${VERSION}.mp4`)
   let n = 2
-  while (fs.existsSync(p)) { p = path.join(OUT_DIR, `${base}-visualizer-${n}.mp4`); n++ }
+  while (fs.existsSync(p)) { p = path.join(OUT_DIR, `${base}-boombar-${VERSION}-${n}.mp4`); n++ }
   return p
 }
 

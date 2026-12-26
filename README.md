@@ -28,7 +28,7 @@ Requires Node 18+ and `ffmpeg` on `PATH` (or pass `--ffmpeg /path/to/ffmpeg`; th
 node tools/render-server.mjs
 ```
 
-Then open `http://127.0.0.1:17777` in your browser, load a song, choose **FFmpeg · local helper** in Export, and press **Render with FFmpeg**. Results are saved to `~/Downloads` as `<song>-visualizer.mp4` (existing files get `-2`, `-3`, …).
+Then open `http://127.0.0.1:17777` in your browser, load a song, choose **FFmpeg · local helper** in Export, and press **Render with FFmpeg**. Results are saved to `~/Downloads` as `<song>-boombar-v1.4.0.mp4` (existing files get `-2`, `-3`, …).
 
 Options:
 
@@ -46,7 +46,7 @@ Notes:
 
 ## Batch renderer (local)
 
-Right-click audio files in Nemo → **Visualizer…**, or run:
+Right-click audio files in Nemo → **Boom bar…**, or run:
 
 ```bash
 ~/bin/boombar-batch [--out DIR] [--port 17778] song1.mp3 song2.wav ...

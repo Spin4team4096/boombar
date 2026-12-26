@@ -263,7 +263,7 @@ async function renderMP4() {
     setRecStatus('Writing MP4…')
     await yieldUI()
     let blob = buildMP4Blob(vChunks, vKeys, vDesc, F, W, H, aChunks, aDesc, isAv1 ? 'av01' : 'avc1')
-    let name = `${song.name.replace(/\.[^.]+$/, '')}-visualizer.mp4`
+    let name = `${song.name.replace(/\.[^.]+$/, '')}-boombar-${BOOMBOAR_VERSION}.mp4`
     downloadBlob(blob, name)
     setRecStatus(`Rendered ${name} (${encLabel}) · ${(blob.size/1048576).toFixed(1)} MB · ${((performance.now()-t0)/1000).toFixed(0)} s`)
   } catch (e) {

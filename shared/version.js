@@ -1,0 +1,1 @@
+let BOOMBOAR_VERSION = 'v1.4.0'

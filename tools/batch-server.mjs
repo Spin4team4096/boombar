@@ -15,6 +15,7 @@ let ROOT = path.resolve(__dirname, '..')
 let INDEX = path.join(ROOT, 'index.html')
 let BATCH = path.join(ROOT, 'batch.html')
 let SHARED = path.join(ROOT, 'shared')
+let VERSION = vm.runInNewContext(fs.readFileSync(path.join(SHARED, 'version.js'), 'utf8') + '\n;BOOMBOAR_VERSION', {})
 let THUMB_SNAPSHOT_PATH = path.join(SHARED, 'thumbnail-snapshot.json')
 let THUMB_SNAPSHOT = fs.existsSync(THUMB_SNAPSHOT_PATH) ? fs.readFileSync(THUMB_SNAPSHOT_PATH, 'utf8') : null
 let CACHE_DIR = path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'boombar', 'thumbs')
@@ -99,7 +100,7 @@ let SONGS = FILES.map((p, i) => {
 let ORIGIN = ''
 let usedOutNames = new Set()
 function reserveOutPath(song) {
-  let base = sanitizeName(song.name.replace(/\.[^.]+$/, '')) + '-visualizer'
+  let base = sanitizeName(song.name.replace(/\.[^.]+$/, '')) + '-boombar-' + VERSION
   let name = base + '.mp4'
   let n = 2
   while (usedOutNames.has(name) || fs.existsSync(path.join(OUT_DIR, name))) { name = base + '-' + n + '.mp4'; n++ }
