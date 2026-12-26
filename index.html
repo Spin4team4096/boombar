@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Boombar</title>
-<meta name="description" content="Boombar — semitone audio visualiser. 100% local in your browser, no login, no uploads.">
+<meta name="description" content="A super cool audio visualiser that has FLUID SIMULATION!!! 100% local, no login bullshit">
 <style>
 * { box-sizing: border-box }
 html, body { margin: 0; padding: 0 }
@@ -195,15 +195,23 @@ footer { border-top: 1px solid #241b14; margin-top: 16px; padding-top: 10px; fon
 
     <div class="sec">
       <h2>Export</h2>
-      <div class="row two"><label for="mp4q">MP4 quality</label><select id="mp4q"><option value="high" selected>High (~20 Mbps at 1080p60)</option><option value="compact">Standard (~10 Mbps)</option></select></div>
+      <div class="row two"><label for="enc">Encoder</label><select id="enc"><option value="h264" selected>H.264 · fast (MP4)</option><option value="av1">AV1 4:4:4 · high quality (MP4)</option><option value="av1_420">AV1 4:2:0 · high quality (MP4)</option><option value="ffmpeg" id="encFfOpt" disabled>FFmpeg · local helper</option></select></div>
+      <div class="row two" id="qRow"><label for="mp4q">Quality</label><select id="mp4q"><option value="high" selected>High (20 Mbps target)</option><option value="compact">Standard (10 Mbps target)</option></select></div>
+      <div id="ffOpts">
+        <div class="row two"><label for="ffCodec">Codec</label><select id="ffCodec"><option value="h264" selected>H.264 (libx264)</option><option value="hevc">HEVC (libx265)</option><option value="av1">AV1 (SVT-AV1 / libaom)</option></select></div>
+        <div class="row two"><label for="ffPreset">Preset</label><select id="ffPreset"><option value="fast">Fast</option><option value="medium">Medium</option><option value="slow" selected>Slow</option><option value="veryslow">Very slow</option></select></div>
+        <div class="row"><label for="ffCrf">CRF</label><input id="ffCrf" type="range" min="0" max="51" step="1" value="16"><output id="ffCrfOut"></output></div>
+        <div class="row two"><label for="ffChroma">Chroma</label><select id="ffChroma"><option value="420" selected>4:2:0 — universal</option><option value="444">4:4:4 — max quality</option></select></div>
+        <div class="span-info" id="ffInfo"></div>
+      </div>
       <div class="rec-row">
         <button id="mp4Btn" class="btn mp4" type="button" disabled>Render MP4</button>
         <button id="pngBtn" class="btn" type="button" disabled>Save frame PNG</button>
       </div>
       <div class="hint" id="recNote"></div>
-      <div class="hint">Render MP4 renders offline with exact 60 fps — no dropped frames (H.264 4:2:0 video + Opus audio). High uses ~2× the bitrate of Standard for cleaner flat areas.</div>
+      <div class="hint" id="encHint"></div>
+      <div class="hint">Offline render at exact 60 fps — no dropped frames. Browser options write Opus audio: H.264 is fast but capped by Chromium's software encoder, AV1 is far cleaner (4:4:4 or 4:2:0). FFmpeg helper uses your local ffmpeg with CRF and AAC 320k audio.</div>
       <div class="hint" id="recStatus"></div>
-      <div class="hint">Need AAC audio for QuickTime / editors? Remux losslessly with ffmpeg:<code>ffmpeg -i video.mp4 -c:v copy -c:a aac -b:a 256k video-aac.mp4</code></div>
     </div>
 
     <div class="sec">
@@ -1546,7 +1554,7 @@ let S = {
   gap: 0, radius: 0, glow: 0,
   water: true, waterCols: 96, waterRows: 10, waterPush: 0.7, waterOpacity: 64, waterColor: '#ff8000',
   waterSpeed: 1.25, waterGrav: 100, waterSide: 100, endHold: 0,
-  mp4q: 'high',
+  enc: 'h264', mp4q: 'high', ffCodec: 'h264', ffPreset: 'slow', ffCrf: 16, ffChroma: '420',
   vol: 60
 }
 let DEFAULTS = {...S}
@@ -1583,6 +1591,9 @@ let baseFrames = 0
 let totalDur = 0
 let live = null
 let micStarting = false
+let helper = null
+let helperError = null
+let FF_CRF = {h264: 16, hevc: 18, av1: 20}
 
 function byId(id) { return document.getElementById(id) }
 function setText(id, t) { byId(id).textContent = t }
@@ -1640,6 +1651,38 @@ function refreshLabels() {
 function refreshWaterUI() {
   byId('waterOpts').classList.toggle('off', !S.water)
   byId('waterOn').checked = S.water
+}
+
+function refreshEncoderUI() {
+  let isFf = S.enc == 'ffmpeg' && !!helper
+  byId('encFfOpt').disabled = !helper
+  byId('qRow').style.display = isFf ? 'none' : ''
+  byId('ffOpts').style.display = isFf ? '' : 'none'
+  setText('ffCrfOut', S.ffCrf)
+  let codecName = {h264: 'libx264', hevc: 'libx265', av1: S.ffChroma == '444' ? 'libaom-av1' : 'libsvtav1'}[S.ffCodec]
+  setText('ffInfo', isFf ? `${codecName} · CRF ${S.ffCrf} · ${S.ffPreset} · ${S.ffChroma == '444' ? '4:4:4' : '4:2:0'} · AAC 320k · saves to ${helper.outDir}` : '')
+  byId('ffInfo').style.display = isFf ? '' : 'none'
+  setText('encHint', helper ? (isFf ? '' : 'FFmpeg helper connected — pick FFmpeg · local helper for x264 / x265 / AV1 with CRF.') : helperError ? `FFmpeg helper running, but ${helperError}.` : 'FFmpeg rendering runs locally: run node tools/render-server.mjs and open the http://127.0.0.1:17777 URL it prints.')
+  setText('mp4Btn', isFf ? 'Render with FFmpeg' : 'Render MP4')
+}
+
+async function detectHelper() {
+  helperError = null
+  if (location.protocol == 'file:' || !['127.0.0.1', 'localhost', '::1'].includes(location.hostname)) {
+    refreshEncoderUI()
+    updateControls()
+    return
+  }
+  try {
+    let r = await fetch('/api/health', {cache: 'no-store'})
+    if (!r.ok) throw 0
+    let j = await r.json()
+    if (j && j.ok && j.ffmpeg) helper = j
+    else if (j && j.ok && j.error) helperError = j.error
+  } catch (e) {}
+  if (!helper && S.enc == 'ffmpeg') { S.enc = 'h264'; byId('enc').value = 'h264' }
+  refreshEncoderUI()
+  updateControls()
 }
 
 function refreshLook() {
@@ -2136,12 +2179,13 @@ function updateControls() {
   byId('openBtn').disabled = lock || liveOn
   byId('mp4Btn').disabled = !ready || analysisBusy || waterBusy || rendering || liveOn
   byId('pngBtn').disabled = ((!ready && !liveOn) || rendering)
-  for (let id of ['bars', 'lowNote', 'q', 'res', 'attack', 'release', 'level', 'iso', 'gate', 'amb', 'curve', 'floorPct', 'topPct', 'gap', 'waterOn', 'waterCols', 'waterRows', 'waterPush', 'waterOpacity', 'waterColor', 'waterSpeed', 'waterGrav', 'waterSide', 'endHold', 'mp4q']) byId(id).disabled = lock
+  for (let id of ['bars', 'lowNote', 'q', 'res', 'attack', 'release', 'level', 'iso', 'gate', 'amb', 'curve', 'floorPct', 'topPct', 'gap', 'waterOn', 'waterCols', 'waterRows', 'waterPush', 'waterOpacity', 'waterColor', 'waterSpeed', 'waterGrav', 'waterSide', 'endHold', 'enc', 'mp4q', 'ffCodec', 'ffPreset', 'ffCrf', 'ffChroma']) byId(id).disabled = lock
   if (liveOn) byId('endHold').disabled = true
   if (rendering) for (let e of document.querySelectorAll('.panel input, .panel select, .panel button')) e.disabled = true
   setText('micBtn', liveOn ? 'Stop mic' : 'Live mic')
   byId('micBtn').classList.toggle('mic-on', liveOn)
   setText('playBtn', playing ? '⏸' : '▶')
+  refreshEncoderUI()
 }
 
 function tick() {
@@ -2195,7 +2239,7 @@ function saveVol() {
 }
 
 function pullNumericValues() {
-  for (let id of ['bars', 'lowNote', 'q', 'attack', 'release', 'level', 'iso', 'gate', 'amb', 'curve', 'floorPct', 'topPct', 'pulseGain', 'pulseMin', 'pulseMax', 'pulseMix', 'gap', 'radius', 'glow', 'waterCols', 'waterRows', 'waterPush', 'waterOpacity', 'waterSpeed', 'waterGrav', 'waterSide', 'endHold']) S[id] = parseFloat(byId(id).value)
+  for (let id of ['bars', 'lowNote', 'q', 'attack', 'release', 'level', 'iso', 'gate', 'amb', 'curve', 'floorPct', 'topPct', 'pulseGain', 'pulseMin', 'pulseMax', 'pulseMix', 'gap', 'radius', 'glow', 'waterCols', 'waterRows', 'waterPush', 'waterOpacity', 'waterSpeed', 'waterGrav', 'waterSide', 'endHold', 'ffCrf']) S[id] = parseFloat(byId(id).value)
 }
 
 function exportSettings() {
@@ -2216,6 +2260,12 @@ function applyImportedSettings(data) {
   if (!['hgrad', 'vgrad', 'solid'].includes(S.barMode)) S.barMode = DEFAULTS.barMode
   if (!['pulse', 'solid', 'grad', 'transparent'].includes(S.bgMode)) S.bgMode = DEFAULTS.bgMode
   if (!['high', 'compact'].includes(S.mp4q)) S.mp4q = DEFAULTS.mp4q
+  if (!['h264', 'av1', 'av1_420', 'ffmpeg'].includes(S.enc)) S.enc = DEFAULTS.enc
+  if (S.enc == 'ffmpeg' && !helper) S.enc = 'h264'
+  if (!['h264', 'hevc', 'av1'].includes(S.ffCodec)) S.ffCodec = DEFAULTS.ffCodec
+  if (!['fast', 'medium', 'slow', 'veryslow'].includes(S.ffPreset)) S.ffPreset = DEFAULTS.ffPreset
+  if (!['420', '444'].includes(S.ffChroma)) S.ffChroma = DEFAULTS.ffChroma
+  if (!isFinite(S.ffCrf)) S.ffCrf = DEFAULTS.ffCrf
   if (!['1280x720', '1920x1080', '2400x1350', '2880x1620'].includes(S.res)) S.res = DEFAULTS.res
   for (let k of ['bar1', 'bar2', 'bg1', 'bg2', 'pulseCol', 'waterColor']) if (!/^#[0-9a-f]{6}$/i.test(S[k])) S[k] = DEFAULTS[k]
   syncUI()
@@ -2319,8 +2369,14 @@ function syncUI() {
   byId('waterPush').value = S.waterPush
   byId('waterOpacity').value = S.waterOpacity
   byId('waterColor').value = S.waterColor
+  byId('enc').value = S.enc
   byId('mp4q').value = S.mp4q
+  byId('ffCodec').value = S.ffCodec
+  byId('ffPreset').value = S.ffPreset
+  byId('ffCrf').value = S.ffCrf
+  byId('ffChroma').value = S.ffChroma
   byId('vol').value = S.vol
+  refreshEncoderUI()
 }
 
 function mp4u16(v) { return new Uint8Array([(v >> 8) & 255, v & 255]) }
@@ -2356,8 +2412,61 @@ function avcCodecs(W, H) {
   return [`avc1.6400${lev}`, `avc1.4d00${lev}`, `avc1.4200${lev}`, 'avc1.640028', 'avc1.4d0028', 'avc1.420028']
 }
 
-function buildMP4Blob(vChunks, vKeys, vDesc, nFrames, W, H, aChunks, aDesc) {
-  let ftyp = mp4box('ftyp', mp4str('isom'), mp4u32(512), mp4str('isom'), mp4str('iso2'), mp4str('avc1'), mp4str('mp41'))
+function av1SeqFromChunk(chunk) {
+  let i = 0
+  while (i + 2 <= chunk.length) {
+    let h = chunk[i]
+    if (h & 0x80) return null
+    let type = (h >> 3) & 15, ext = (h >> 2) & 1, has = (h >> 1) & 1, st = i
+    i++
+    if (ext) { if (i >= chunk.length) return null; i++ }
+    let sz = 0, sh = 0
+    if (has) {
+      let more = true
+      while (more && i < chunk.length) { let b = chunk[i++]; sz |= (b & 127) << sh; more = !!(b & 128); sh += 7 }
+    } else sz = chunk.length - i
+    if (type == 1) return {seq: chunk.subarray(st, i + sz), payload: chunk.subarray(i, i + sz)}
+    i += sz
+  }
+  return null
+}
+
+function av1BuildDesc(chunk) {
+  let obu = av1SeqFromChunk(chunk)
+  if (!obu) return null
+  let p = obu.payload, bp = 0
+  let bit = () => { if ((bp >> 3) >= p.length) return 0; let v = (p[bp >> 3] >> (7 - (bp & 7))) & 1; bp++; return v }
+  let f = n => { let v = 0; for (let j = 0; j < n; j++) v = (v << 1) | bit(); return v }
+  let uvlc = () => { let lz = 0; while (lz < 32 && !bit()) lz++; for (let j = 0; j < lz; j++) bit() }
+  let profile = f(3), still = f(1), reduced = f(1), level = 0, tier = 0
+  if (!reduced) {
+    let timing = f(1), dm = 0, dmLen = 0
+    if (timing) {
+      bp += 64
+      if (bit()) uvlc()
+      dm = bit()
+      if (dm) { dmLen = f(5) + 1; bp += 32 + 5 + 5 }
+    }
+    let delay = bit(), ops = f(5)
+    for (let j = 0; j <= ops; j++) {
+      bp += 12
+      let lv = f(5), tr = lv > 7 ? bit() : 0
+      if (j == 0) { level = lv; tier = tr }
+      if (dm && bit()) bp += 2*dmLen + 1
+      if (delay && bit()) bp += 4
+    }
+  }
+  let rec = new Uint8Array(4 + obu.seq.length)
+  rec[0] = 0x81
+  rec[1] = ((profile & 7) << 5) | (level & 31)
+  rec[2] = ((tier & 1) << 7) | (profile == 0 ? 12 : 0)
+  rec.set(obu.seq, 4)
+  return rec
+}
+
+function buildMP4Blob(vChunks, vKeys, vDesc, nFrames, W, H, aChunks, aDesc, vCodec = 'avc1') {
+  let isAv1 = vCodec == 'av01'
+  let ftyp = mp4box('ftyp', mp4str('isom'), mp4u32(512), mp4str('isom'), mp4str('iso2'), mp4str(vCodec), mp4str('mp41'))
   let vDataStart = ftyp.length+8
   let vSizes = [], vSize = 0
   for (let c of vChunks) { vSizes.push(c.length); vSize += c.length }
@@ -2368,8 +2477,8 @@ function buildMP4Blob(vChunks, vKeys, vDesc, nFrames, W, H, aChunks, aDesc) {
   let dinf = mp4box('dinf', mp4fullbox('dref', 0, 0, mp4u32(1), mp4fullbox('url ', 0, 1)))
   let vTS = 15360, vDelta = 256
   let vDurMs = Math.round(nFrames*1000/FPS)
-  let avc1 = mp4box('avc1', new Uint8Array(6), mp4u16(1), mp4u16(0), mp4u16(0), new Uint8Array(12), mp4u16(W), mp4u16(H), mp4u32(0x00480000), mp4u32(0x00480000), mp4u32(0), mp4u16(1), new Uint8Array(32), mp4u16(0x0018), mp4u16(0xFFFF), mp4box('avcC', vDesc))
-  let vStsd = mp4fullbox('stsd', 0, 0, mp4u32(1), avc1)
+  let sampleEntry = mp4box(vCodec, new Uint8Array(6), mp4u16(1), mp4u16(0), mp4u16(0), new Uint8Array(12), mp4u16(W), mp4u16(H), mp4u32(0x00480000), mp4u32(0x00480000), mp4u32(0), mp4u16(1), new Uint8Array(32), mp4u16(0x0018), mp4u16(0xFFFF), mp4box(isAv1 ? 'av1C' : 'avcC', vDesc))
+  let vStsd = mp4fullbox('stsd', 0, 0, mp4u32(1), sampleEntry)
   let vStts = mp4fullbox('stts', 0, 0, mp4u32(1), mp4u32(nFrames), mp4u32(vDelta))
   let keys = []
   for (let i = 0; i < nFrames; i++) if (vKeys[i]) keys.push(i+1)
@@ -2419,7 +2528,14 @@ function buildMP4Blob(vChunks, vKeys, vDesc, nFrames, W, H, aChunks, aDesc) {
 async function renderMP4() {
   if (!song || !mat || analysisBusy || waterBusy || rendering || live) return
   if (S.water && !water) return
+  if (S.enc == 'ffmpeg') {
+    if (!helper) { setRecStatus('FFmpeg helper not detected — run node tools/render-server.mjs locally and open the URL it prints.', true); return }
+    await renderWithFFmpeg()
+    return
+  }
   if (typeof VideoEncoder == 'undefined' || typeof AudioEncoder == 'undefined') { setRecStatus('Offline MP4 rendering needs WebCodecs (use a recent Chromium).', true); return }
+  let isAv1 = S.enc == 'av1' || S.enc == 'av1_420'
+  let encLabel = isAv1 ? (S.enc == 'av1_420' ? 'AV1 4:2:0' : 'AV1 4:4:4') : 'H.264'
   rendering = true
   let prevStatus = byId('status').textContent
   let vChunks = [], vKeys = [], aChunks = [], vDesc = null, aDesc = null, vErr = null, aErr = null, venc = null, aenc = null
@@ -2427,7 +2543,7 @@ async function renderMP4() {
   playing = false
   updateControls()
   setProgress(0.01)
-  setStatus('Rendering MP4…')
+  setStatus(`Rendering MP4 (${encLabel})…`)
   setRecStatus('Rendering MP4: audio…')
   dirty = true
   let t0 = performance.now()
@@ -2475,12 +2591,22 @@ async function renderMP4() {
     let vcfg = null
     let scale = (W*H*FPS)/(1920*1080*60)
     let mp4Bitrate = Math.max(4000000, Math.round((S.mp4q == 'compact' ? 10000000 : 20000000)*scale))
-    for (let codec of avcCodecs(W, H)) {
-      let cfg = {codec, width: W, height: H, bitrate: mp4Bitrate, framerate: FPS, latencyMode: 'quality', avc: {format: 'avc'}}
-      let s = await VideoEncoder.isConfigSupported(cfg)
-      if (s.supported) { vcfg = cfg; break }
+    if (isAv1) {
+      let prof = S.enc == 'av1_420' ? 0 : 1, lv = W*H > 2073600 ? '0C' : '08'
+      for (let codec of [`av01.${prof}.${lv}M.08`, `av01.${prof}.08M.08`]) {
+        let cfg = {codec, width: W, height: H, bitrate: mp4Bitrate, framerate: FPS, latencyMode: 'quality'}
+        let s = await VideoEncoder.isConfigSupported(cfg)
+        if (s.supported) { vcfg = cfg; break }
+      }
+      if (!vcfg) throw new Error('AV1 encoder not supported in this browser — use H.264 or the FFmpeg local helper')
+    } else {
+      for (let codec of avcCodecs(W, H)) {
+        let cfg = {codec, width: W, height: H, bitrate: mp4Bitrate, framerate: FPS, latencyMode: 'quality', avc: {format: 'avc'}}
+        let s = await VideoEncoder.isConfigSupported(cfg)
+        if (s.supported) { vcfg = cfg; break }
+      }
+      if (!vcfg) throw new Error('H.264 encoder not supported')
     }
-    if (!vcfg) throw new Error('H.264 encoder not supported')
     venc = new VideoEncoder({output: (ch, meta) => {
       let d = new Uint8Array(ch.byteLength)
       ch.copyTo(d)
@@ -2500,7 +2626,7 @@ async function renderMP4() {
       if (vErr) throw vErr
       if (k % 24 == 0) {
         setProgress(0.08+0.9*k/F)
-        if (k % 120 == 0) setRecStatus(`Rendering MP4… ${Math.round(k/F*100)}% (frame ${k}/${F})`)
+        if (k % 120 == 0) setRecStatus(`Rendering MP4 (${encLabel})… ${Math.round(k/F*100)}% (frame ${k}/${F})`)
         await yieldUI()
       }
     }
@@ -2508,17 +2634,150 @@ async function renderMP4() {
     venc.close()
     venc = null
     if (vErr) throw vErr
-    if (!vDesc || !vChunks.length) throw new Error('Video encode failed')
+    if (!vChunks.length) throw new Error('Video encode failed')
+    if (isAv1) {
+      vDesc = null
+      for (let c of vChunks) { vDesc = av1BuildDesc(c); if (vDesc) break }
+      if (!vDesc) throw new Error('AV1 sequence header missing')
+    }
+    if (!vDesc) throw new Error('Video encode failed')
     setRecStatus('Writing MP4…')
     await yieldUI()
-    let blob = buildMP4Blob(vChunks, vKeys, vDesc, F, W, H, aChunks, aDesc)
+    let blob = buildMP4Blob(vChunks, vKeys, vDesc, F, W, H, aChunks, aDesc, isAv1 ? 'av01' : 'avc1')
     let name = `${song.name.replace(/\.[^.]+$/, '')}-visualizer.mp4`
     downloadBlob(blob, name)
-    setRecStatus(`Rendered ${name} · ${(blob.size/1048576).toFixed(1)} MB · ${((performance.now()-t0)/1000).toFixed(0)} s`)
+    setRecStatus(`Rendered ${name} (${encLabel}) · ${(blob.size/1048576).toFixed(1)} MB · ${((performance.now()-t0)/1000).toFixed(0)} s`)
   } catch (e) {
     if (aenc) { try { aenc.close() } catch (x) {} }
     if (venc) { try { venc.close() } catch (x) {} }
     setRecStatus(`MP4 render failed: ${e && e.message ? e.message : e}`, true)
+  }
+  rendering = false
+  setProgress(0)
+  setStatus(prevStatus)
+  frameIdx = 0
+  dirty = true
+  updateControls()
+  drawNow()
+  updateTimeUI(0)
+}
+
+function buildTimelineWav(abuf, F) {
+  let total = Math.max(1, Math.round(F/FPS*48000))
+  let L = abuf.getChannelData(0), R = abuf.numberOfChannels > 1 ? abuf.getChannelData(1) : L
+  let out = new Uint8Array(44 + total*4), dv = new DataView(out.buffer)
+  let str = (off, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(off+i, s.charCodeAt(i)) }
+  str(0, 'RIFF')
+  dv.setUint32(4, 36+total*4, true)
+  str(8, 'WAVE')
+  str(12, 'fmt ')
+  dv.setUint32(16, 16, true)
+  dv.setUint16(20, 1, true)
+  dv.setUint16(22, 2, true)
+  dv.setUint32(24, 48000, true)
+  dv.setUint32(28, 48000*4, true)
+  dv.setUint16(32, 4, true)
+  dv.setUint16(34, 16, true)
+  str(36, 'data')
+  dv.setUint32(40, total*4, true)
+  let o = 44
+  for (let i = 0; i < total; i++) {
+    let l = i < L.length ? L[i] : 0, r = i < R.length ? R[i] : 0
+    dv.setInt16(o, Math.max(-1, Math.min(1, l))*32767, true)
+    dv.setInt16(o+2, Math.max(-1, Math.min(1, r))*32767, true)
+    o += 4
+  }
+  return out
+}
+
+async function renderWithFFmpeg() {
+  rendering = true
+  let prevStatus = byId('status').textContent
+  killSrc()
+  playing = false
+  updateControls()
+  setProgress(0.01)
+  setStatus('Rendering MP4 (FFmpeg)…')
+  setRecStatus('Preparing audio…')
+  dirty = true
+  let t0 = performance.now()
+  let jobId = null, ws = null
+  try {
+    let F = nFrames
+    let oac = new OfflineAudioContext(2, 1, 48000)
+    let abuf = await oac.decodeAudioData(song.bytes.slice(0))
+    let wav = buildTimelineWav(abuf, F)
+    abuf = null
+    let view = byId('view'), W = view.width, H = view.height
+    let meta = {name: song.name.replace(/\.[^.]+$/, ''), W, H, fps: FPS, frames: F, codec: S.ffCodec, crf: S.ffCrf, preset: S.ffPreset, chroma: S.ffChroma}
+    let hb = new TextEncoder().encode(JSON.stringify(meta))
+    let body0 = new Uint8Array(4 + hb.length + wav.length)
+    new DataView(body0.buffer).setUint32(0, hb.length, false)
+    body0.set(hb, 4)
+    body0.set(wav, 4 + hb.length)
+    wav = null
+    await yieldUI()
+    let jr = await fetch('/api/job', {method: 'POST', body: new Blob([body0])})
+    let job = await jr.json().catch(() => null)
+    if (!jr.ok || !job || !job.id) throw new Error(job && job.error ? job.error : 'FFmpeg helper rejected the job')
+    jobId = job.id
+    body0 = null
+    setRecStatus(`Rendering with FFmpeg… 0% (frame 0/${F})`)
+    let wsProto = location.protocol == 'https:' ? 'wss:' : 'ws:'
+    ws = new WebSocket(`${wsProto}//${location.host}/ws?id=${job.id}`)
+    ws.binaryType = 'arraybuffer'
+    let acks = [], wsErr = null
+    let wsFail = msg => { wsErr = msg; while (acks.length) acks.shift().reject(new Error(msg)) }
+    ws.onmessage = e => {
+      let m = null
+      try { m = JSON.parse(e.data) } catch (x) { return }
+      if (!acks.length) return
+      let a = acks.shift()
+      if (m && m.ok) a.resolve(m)
+      else a.reject(new Error(m && m.error ? m.error : 'FFmpeg render failed'))
+    }
+    ws.onerror = () => wsFail('FFmpeg helper WebSocket error')
+    ws.onclose = () => wsFail(wsErr || 'FFmpeg helper connection closed')
+    await new Promise((resolve, reject) => {
+      let timer = setTimeout(() => reject(new Error('FFmpeg helper WebSocket did not open')), 5000)
+      if (ws.readyState == 1) { clearTimeout(timer); resolve(); return }
+      ws.onopen = () => { clearTimeout(timer); resolve() }
+      ws.addEventListener('error', () => { clearTimeout(timer); reject(new Error('Could not connect to FFmpeg helper')) }, {once: true})
+      ws.addEventListener('close', () => { clearTimeout(timer); reject(new Error('FFmpeg helper closed the connection')) }, {once: true})
+    })
+    let inflight = [], win = 4, fdata = null
+    let drainOne = async () => { let m = await inflight.shift(); if (m && m.path) fdata = m }
+    for (let k = 0; k < F; k++) {
+      frameIdx = k
+      drawNow()
+      let blob = await new Promise(res => view.toBlob(res, 'image/png'))
+      if (!blob) throw new Error('Could not capture frame')
+      let buf = new Uint8Array(await blob.arrayBuffer())
+      let p = new Promise((resolve, reject) => acks.push({resolve, reject}))
+      p.catch(() => {})
+      if (ws.readyState != 1) { acks.pop(); throw new Error(wsErr || 'FFmpeg helper connection closed') }
+      ws.send(buf)
+      inflight.push(p)
+      if (inflight.length >= win) await drainOne()
+      if (k % 12 == 0) {
+        setProgress(0.05 + 0.85*k/F)
+        if (k % 120 == 0) setRecStatus(`Rendering with FFmpeg… ${Math.round(k/F*100)}% (frame ${k}/${F})`)
+        await yieldUI()
+      }
+    }
+    while (inflight.length) await drainOne()
+    try { ws.close() } catch (e) {}
+    ws = null
+    if (!fdata || !fdata.ok || !fdata.path) throw new Error((fdata && fdata.error) || 'FFmpeg render failed')
+    setProgress(0.99)
+    await yieldUI()
+    setRecStatus(`Rendered ${fdata.name} · ${(fdata.bytes/1048576).toFixed(1)} MB · ${((performance.now()-t0)/1000).toFixed(0)} s → ${fdata.path}`)
+  } catch (e) {
+    if (ws) { try { ws.close() } catch (x) {} }
+    if (jobId) { try { await fetch(`/api/job/${jobId}/cancel`, {method: 'POST'}) } catch (x) {} }
+    let msg = e && e.message ? e.message : String(e)
+    if (msg == 'Failed to fetch') msg = 'Could not reach FFmpeg helper — is node tools/render-server.mjs still running?'
+    setRecStatus(`FFmpeg render failed: ${msg}`, true)
   }
   rendering = false
   setProgress(0)
@@ -2589,6 +2848,28 @@ function initUI() {
   })
   byId('mp4q').addEventListener('change', () => {
     S.mp4q = byId('mp4q').value
+  })
+  byId('enc').addEventListener('change', () => {
+    S.enc = byId('enc').value
+    refreshEncoderUI()
+  })
+  byId('ffCodec').addEventListener('change', () => {
+    S.ffCodec = byId('ffCodec').value
+    S.ffCrf = FF_CRF[S.ffCodec] != null ? FF_CRF[S.ffCodec] : S.ffCrf
+    byId('ffCrf').value = S.ffCrf
+    refreshEncoderUI()
+  })
+  byId('ffPreset').addEventListener('change', () => {
+    S.ffPreset = byId('ffPreset').value
+    refreshEncoderUI()
+  })
+  byId('ffCrf').addEventListener('input', () => {
+    S.ffCrf = parseFloat(byId('ffCrf').value)
+    refreshEncoderUI()
+  })
+  byId('ffChroma').addEventListener('change', () => {
+    S.ffChroma = byId('ffChroma').value
+    refreshEncoderUI()
   })
   byId('vol').addEventListener('input', () => {
     S.vol = parseFloat(byId('vol').value)
@@ -2796,6 +3077,7 @@ function initUI() {
     }
   })
   updateControls()
+  detectHelper()
   updateTimeUI(0)
   drawNow()
   requestAnimationFrame(tick)
