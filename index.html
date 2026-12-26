@@ -164,6 +164,7 @@ footer { border-top: 1px solid #241b14; margin-top: 16px; padding-top: 10px; fon
       <div class="row" id="pulseGainRow"><label for="pulseGain">Pulse</label><input id="pulseGain" type="range" min="0" max="200" step="5" value="100"><output id="pulseGainOut"></output></div>
       <div class="row" id="driverRow"><label for="pulseMix">Driver</label><input id="pulseMix" type="range" min="0" max="100" step="1" value="50"><output id="pulseMixOut"></output></div>
       <div class="span-info" id="driverInfo">0% = bar movement · 100% = bar height</div>
+      <div class="row" id="shakeRow"><label for="shake">Camera shake</label><input id="shake" type="range" min="0" max="200" step="1" value="32" title="Random camera shake from the pulse &amp; driver; zooms in just enough that the frame never leaves the simulation"><output id="shakeOut"></output></div>
       <div class="colors" id="bgColorsRow"><span class="clabel" id="bgLabel">Colours</span><label class="cbox" id="bg1Box"><input id="bg1" type="color" value="#ff8000"><span id="bg1Lab">Top</span></label><label class="cbox" id="bg2Box"><input id="bg2" type="color" value="#ff8000"><span>Bottom</span></label></div>
       <div class="row"><label for="gap">Gap</label><input id="gap" type="range" min="0" max="60" step="1" value="0"><output id="gapOut"></output></div>
       <div class="row"><label for="radius">Rounding</label><input id="radius" type="range" min="0" max="50" step="1" value="0"><output id="radiusOut"></output></div>
@@ -232,11 +233,19 @@ footer { border-top: 1px solid #241b14; margin-top: 16px; padding-top: 10px; fon
 let SR = 44100
 let FPS = 60
 let END_MIN = -60, END_MAX = 60, AUTO_MAX_FRAMES = 1800
+let SHAKE_AMP = 0.03
 let NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
 
 function midiFreq(m) { return 440*Math.pow(2, (m-69)/12) }
 function noteName(m) { return `${NOTE_NAMES[((m%12)+12)%12]}${Math.floor(m/12)-1}` }
 function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v }
+function shakeRand(n) {
+  n = Math.imul((n | 0) ^ 0x9e3779b9, 0x85ebca6b)
+  n ^= n >>> 13
+  n = Math.imul(n, 0xc2b2ae35)
+  n ^= n >>> 16
+  return (n >>> 0)/4294967296
+}
 function fmtTime(s) { let m = Math.floor(s/60), r = Math.floor(s%60); return `${m}:${r < 10 ? '0'+r : r}` }
 function pct(sorted, p) { let i = Math.floor(p*(sorted.length-1)); return sorted[i < 0 ? 0 : i >= sorted.length ? sorted.length-1 : i] }
 function hexRgb(h) {
@@ -1178,7 +1187,42 @@ function barPath(g, x, y, w, h, r) {
   g.closePath()
 }
 
+let shakeScene = null, shakeSceneCtx = null
 function drawFrame(g, mat, B, k, W, H, o) {
+  let intensity = o.shake != null ? o.shake : 0
+  let sp = o.shakeVal != null ? clamp01(o.shakeVal) : (o.shakePulse && o.shakePulse.length ? clamp01(o.shakePulse[k] || 0) : 0)
+  let amp = intensity > 0 && sp > 0 ? intensity*sp*SHAKE_AMP*Math.min(W, H) : 0
+  if (amp > 0.01) {
+    if (!shakeScene || shakeScene.width != W || shakeScene.height != H) {
+      shakeScene = document.createElement('canvas')
+      shakeScene.width = W
+      shakeScene.height = H
+      shakeSceneCtx = shakeScene.getContext('2d')
+    }
+    let sg = shakeSceneCtx
+    sg.setTransform(1, 0, 0, 1, 0, 0)
+    sg.clearRect(0, 0, W, H)
+    drawFrameScene(sg, mat, B, k, W, H, o)
+    let seed = (o.shakeSeed != null ? o.shakeSeed : k) | 0
+    let dx = amp*(shakeRand(seed*2)*2-1), dy = amp*(shakeRand(seed*2+1)*2-1)
+    let z = 1+2*amp/H
+    g.save()
+    g.setTransform(1, 0, 0, 1, 0, 0)
+    g.clearRect(0, 0, W, H)
+    g.imageSmoothingEnabled = true
+    g.imageSmoothingQuality = 'high'
+    g.translate(W/2+dx, H/2+dy)
+    g.scale(z, z)
+    g.translate(-W/2, -H/2)
+    g.drawImage(shakeScene, 0, 0)
+    g.restore()
+    return
+  }
+  g.setTransform(1, 0, 0, 1, 0, 0)
+  drawFrameScene(g, mat, B, k, W, H, o)
+}
+
+function drawFrameScene(g, mat, B, k, W, H, o) {
   let padX = 0, barZoneH = W/3, zoneTop = H-barZoneH
   let topPx = zoneTop, botPx = H
   let plotW = W-padX*2, plotH = botPx-topPx
@@ -1550,7 +1594,7 @@ let S = {
   floorPct: 4, topPct: 99.9,
   res: '1920x1080',
   barMode: 'vgrad', bar1: '#ff8000', bar2: '#ff8000',
-  bgMode: 'pulse', pulseCol: '#ff8000', pulseGain: 100, pulseMin: 32, pulseMax: 64, pulseMix: 50, bg1: '#ff8000', bg2: '#ff8000',
+  bgMode: 'pulse', pulseCol: '#ff8000', pulseGain: 100, pulseMin: 32, pulseMax: 64, pulseMix: 50, shake: 32, bg1: '#ff8000', bg2: '#ff8000',
   gap: 0, radius: 0, glow: 0,
   water: true, waterCols: 96, waterRows: 10, waterPush: 0.7, waterOpacity: 64, waterColor: '#ff8000',
   waterSpeed: 1.25, waterGrav: 100, waterSide: 100, endHold: 0,
@@ -1639,6 +1683,7 @@ function refreshLabels() {
   setText('volOut', `${S.vol}%`)
   setText('pulseGainOut', `${S.pulseGain}%`)
   setText('pulseMixOut', `${S.pulseMix}%`)
+  setText('shakeOut', S.shake == 0 ? 'Off' : `${S.shake}%`)
   setText('pulseRangeOut', `${S.pulseMin}–${S.pulseMax}%`)
   byId('pulseMin').value = S.pulseMin
   byId('pulseMax').value = S.pulseMax
@@ -1728,13 +1773,14 @@ function applyRes() {
 }
 
 function lookOpts() {
-  return {bgMode: S.bgMode, pulse: S.bgMode == 'pulse' ? pulse : null, pulseCol: S.pulseCol, pulseGain: S.pulseGain/100, pulseMin: S.pulseMin/100, pulseMax: S.pulseMax/100, bg1: S.bg1, bg2: S.bg2, barMode: S.barMode, bar1: S.bar1, bar2: S.bar2, gap: S.gap/100, radius: S.radius/100, glow: S.glow, curve: S.curve, matte: rendering && S.bgMode == 'transparent', water: S.water && water ? water : null, waterColor: S.waterColor, waterOpacity: S.waterOpacity/100}
+  return {bgMode: S.bgMode, pulse: S.bgMode == 'pulse' ? pulse : null, shakePulse: pulse, shake: S.shake/100, shakeSeed: frameIdx, pulseCol: S.pulseCol, pulseGain: S.pulseGain/100, pulseMin: S.pulseMin/100, pulseMax: S.pulseMax/100, bg1: S.bg1, bg2: S.bg2, barMode: S.barMode, bar1: S.bar1, bar2: S.bar2, gap: S.gap/100, radius: S.radius/100, glow: S.glow, curve: S.curve, matte: rendering && S.bgMode == 'transparent', water: S.water && water ? water : null, waterColor: S.waterColor, waterOpacity: S.waterOpacity/100}
 }
 
 function drawNow() {
   let view = byId('view'), g = view.getContext('2d')
   if (live) {
-    let o = {...lookOpts(), water: S.water && live.waterEngine ? live.waterEngine.water : null, pulse: S.bgMode == 'pulse' ? live.pulse2 : null}
+    live.shakeSeed = (live.shakeSeed || 0) + 1
+    let o = {...lookOpts(), water: S.water && live.waterEngine ? live.waterEngine.water : null, pulse: S.bgMode == 'pulse' ? live.pulse2 : null, shakePulse: null, shakeVal: live.pulse2[1], shakeSeed: live.shakeSeed}
     drawFrame(g, live.mat2, live.B, 1, view.width, view.height, o)
     dirty = false
     return
@@ -2179,7 +2225,7 @@ function updateControls() {
   byId('openBtn').disabled = lock || liveOn
   byId('mp4Btn').disabled = !ready || analysisBusy || waterBusy || rendering || liveOn
   byId('pngBtn').disabled = ((!ready && !liveOn) || rendering)
-  for (let id of ['bars', 'lowNote', 'q', 'res', 'attack', 'release', 'level', 'iso', 'gate', 'amb', 'curve', 'floorPct', 'topPct', 'gap', 'waterOn', 'waterCols', 'waterRows', 'waterPush', 'waterOpacity', 'waterColor', 'waterSpeed', 'waterGrav', 'waterSide', 'endHold', 'enc', 'mp4q', 'ffCodec', 'ffPreset', 'ffCrf', 'ffChroma']) byId(id).disabled = lock
+  for (let id of ['bars', 'lowNote', 'q', 'res', 'attack', 'release', 'level', 'iso', 'gate', 'amb', 'curve', 'floorPct', 'topPct', 'pulseGain', 'pulseMin', 'pulseMax', 'pulseMix', 'shake', 'gap', 'waterOn', 'waterCols', 'waterRows', 'waterPush', 'waterOpacity', 'waterColor', 'waterSpeed', 'waterGrav', 'waterSide', 'endHold', 'enc', 'mp4q', 'ffCodec', 'ffPreset', 'ffCrf', 'ffChroma']) byId(id).disabled = lock
   if (liveOn) byId('endHold').disabled = true
   if (rendering) for (let e of document.querySelectorAll('.panel input, .panel select, .panel button')) e.disabled = true
   setText('micBtn', liveOn ? 'Stop mic' : 'Live mic')
@@ -2239,7 +2285,7 @@ function saveVol() {
 }
 
 function pullNumericValues() {
-  for (let id of ['bars', 'lowNote', 'q', 'attack', 'release', 'level', 'iso', 'gate', 'amb', 'curve', 'floorPct', 'topPct', 'pulseGain', 'pulseMin', 'pulseMax', 'pulseMix', 'gap', 'radius', 'glow', 'waterCols', 'waterRows', 'waterPush', 'waterOpacity', 'waterSpeed', 'waterGrav', 'waterSide', 'endHold', 'ffCrf']) S[id] = parseFloat(byId(id).value)
+  for (let id of ['bars', 'lowNote', 'q', 'attack', 'release', 'level', 'iso', 'gate', 'amb', 'curve', 'floorPct', 'topPct', 'pulseGain', 'pulseMin', 'pulseMax', 'pulseMix', 'shake', 'gap', 'radius', 'glow', 'waterCols', 'waterRows', 'waterPush', 'waterOpacity', 'waterSpeed', 'waterGrav', 'waterSide', 'endHold', 'ffCrf']) S[id] = parseFloat(byId(id).value)
 }
 
 function exportSettings() {
@@ -2355,6 +2401,7 @@ function syncUI() {
   byId('pulseMin').value = S.pulseMin
   byId('pulseMax').value = S.pulseMax
   byId('pulseMix').value = S.pulseMix
+  byId('shake').value = S.shake
   byId('bar1').value = S.bar1
   byId('bar2').value = S.bar2
   byId('bg1').value = S.bg1
@@ -2810,6 +2857,7 @@ function initUI() {
   bindLook('gap', 'gap')
   bindLook('radius', 'radius')
   bindLook('glow', 'glow')
+  bindLook('shake', 'shake')
   bindColor('bar1', 'bar1')
   bindColor('bar2', 'bar2')
   bindColor('bg1', 'bg1')
