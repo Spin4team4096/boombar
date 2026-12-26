@@ -14,6 +14,8 @@
   let renderRunning = false
   let renderJobs = []
   let thumbRenderQueued = false
+  let thumbRenderAll = false
+  let thumbRenderIds = new Set()
 
   let $ = id => document.getElementById(id)
   let el = (tag, cls) => { let e = document.createElement(tag); if (cls) e.className = cls; return e }
@@ -36,22 +38,29 @@
     text.type = 'text'
     text.value = picker.value
     text.spellcheck = false
-    let set = col => {
-      col = boombarParseColor(col)
-      if (!col) { text.classList.add('invalid'); return false }
+    picker.addEventListener('input', () => {
+      text.value = picker.value
       text.classList.remove('invalid')
-      picker.value = col
-      text.value = col
-      onChange(col)
-      return true
-    }
-    picker.addEventListener('input', () => set(picker.value))
+    })
+    picker.addEventListener('change', () => {
+      text.value = picker.value
+      text.classList.remove('invalid')
+      onChange(picker.value)
+    })
     text.addEventListener('input', () => {
       let col = boombarParseColor(text.value)
-      if (col) { picker.value = col; text.classList.remove('invalid'); onChange(col) }
+      if (col) { picker.value = col; text.classList.remove('invalid') }
       else text.classList.add('invalid')
     })
-    text.addEventListener('blur', () => { text.value = picker.value; text.classList.remove('invalid') })
+    let commitText = () => {
+      let col = boombarParseColor(text.value)
+      if (!col) { text.value = picker.value; text.classList.remove('invalid'); return }
+      text.value = col
+      text.classList.remove('invalid')
+      if (picker.value != col) { picker.value = col; onChange(col) }
+    }
+    text.addEventListener('change', commitText)
+    text.addEventListener('blur', commitText)
     wrap.append(picker, text)
     wrap._set = col => { col = boombarParseColor(col) || '#ff8000'; picker.value = col; text.value = col; text.classList.remove('invalid') }
     wrap._get = () => picker.value
@@ -72,7 +81,8 @@
       inp.value = getter()
       let out = el('output')
       out.textContent = fmtVal(c, getter())
-      inp.addEventListener('input', () => { let v = parseFloat(inp.value); out.textContent = fmtVal(c, v); setter(v) })
+      inp.addEventListener('input', () => { let v = parseFloat(inp.value); out.textContent = fmtVal(c, v); setter(v, false) })
+      inp.addEventListener('change', () => { let v = parseFloat(inp.value); out.textContent = fmtVal(c, v); setter(v, true) })
       row.append(inp, out)
       refs.set = v => { inp.value = v; out.textContent = fmtVal(c, v) }
     } else if (c.type == 'select') {
@@ -105,7 +115,7 @@
     return row
   }
 
-  function applyGlobal(key, val) {
+  function applyGlobal(key, val, commit) {
     globalS[key] = val
     if (key == 'pulseMin' && globalS.pulseMin > globalS.pulseMax) { globalS.pulseMax = globalS.pulseMin; let r = globalRefs.get('pulseMax'); if (r) r._set(globalS.pulseMax) }
     if (key == 'pulseMax' && globalS.pulseMax < globalS.pulseMin) { globalS.pulseMin = globalS.pulseMax; let r = globalRefs.get('pulseMin'); if (r) r._set(globalS.pulseMin) }
@@ -114,7 +124,7 @@
       for (let song of files) refreshSongCard(song.id)
     }
     syncDrawerValues()
-    if (!['enc', 'mp4q', 'res'].includes(key)) scheduleThumbRender()
+    if (commit !== false && !['enc', 'mp4q', 'res'].includes(key)) scheduleThumbRender()
   }
 
   function buildGlobalUI() {
@@ -127,7 +137,7 @@
       h.textContent = sec.title
       host.appendChild(h)
       for (let c of sec.controls) {
-        let row = makeControlRow(c, () => globalS[c.key], v => applyGlobal(c.key, v))
+        let row = makeControlRow(c, () => globalS[c.key], (v, commit) => applyGlobal(c.key, v, commit))
         globalRefs.set(c.key, row)
         host.appendChild(row)
       }
@@ -213,7 +223,7 @@
     for (let k of BOOMBOAR_COLOR_KEYS) ov[k] = col
     refreshSongCard(id)
     if (activeId == id) updateDrawerOverrideUI()
-    scheduleThumbRender()
+    scheduleThumbRender([id])
   }
 
   function clearSongColors(id) {
@@ -223,17 +233,17 @@
     if (!Object.keys(ov).length) delete overrides[id]
     refreshSongCard(id)
     if (activeId == id) updateDrawerOverrideUI()
-    scheduleThumbRender()
+    scheduleThumbRender([id])
   }
 
   function resetSong(id) {
     delete overrides[id]
     refreshSongCard(id)
     if (activeId == id) { buildDrawerUI(); renderDrawerThumb(id) }
-    scheduleThumbRender()
+    scheduleThumbRender([id])
   }
 
-  function setSongSetting(id, key, val) {
+  function setSongSetting(id, key, val, commit) {
     let g = globalS[key]
     let same = typeof val == 'number' && typeof g == 'number' ? Math.abs(val-g) < 1e-9 : val == g
     let ov = overrides[id] || (overrides[id] = {})
@@ -242,7 +252,7 @@
     if (!Object.keys(ov).length) delete overrides[id]
     refreshSongCard(id)
     updateDrawerOverrideUI()
-    scheduleThumbRender()
+    if (commit !== false) scheduleThumbRender([id])
   }
 
   function resetSongSetting(id, key) {
@@ -250,7 +260,7 @@
     if (ov) { delete ov[key]; if (!Object.keys(ov).length) delete overrides[id] }
     refreshSongCard(id)
     updateDrawerOverrideUI()
-    scheduleThumbRender()
+    scheduleThumbRender([id])
   }
 
   function buildDrawerUI() {
@@ -264,7 +274,7 @@
     for (let sec of BOOMBOAR_SECTIONS) {
       let h = el('div', 'drawer-section-title'); h.textContent = sec.title; host.appendChild(h)
       for (let c of sec.controls) {
-        let row = makeControlRow(c, () => effFor(activeId)[c.key], v => setSongSetting(activeId, c.key, v), {
+        let row = makeControlRow(c, () => effFor(activeId)[c.key], (v, commit) => setSongSetting(activeId, c.key, v, commit), {
           onReset: () => resetSongSetting(activeId, c.key)
         })
         drawerRefs.set(c.key, row)
@@ -319,12 +329,18 @@
     try { $('drawerThumb').src = boombarRenderSnapshotThumbnail(baseSnapshot, effFor(id), 960, 540) } catch (e) {}
   }
 
-  function scheduleThumbRender() {
+  function scheduleThumbRender(ids) {
+    if (!ids) thumbRenderAll = true
+    else for (let id of ids) thumbRenderIds.add(id)
     if (thumbRenderQueued) return
     thumbRenderQueued = true
     requestAnimationFrame(() => {
       thumbRenderQueued = false
-      for (let song of files) renderSongThumb(song.id)
+      let all = thumbRenderAll, todo = thumbRenderIds
+      thumbRenderAll = false
+      thumbRenderIds = new Set()
+      if (all) for (let song of files) renderSongThumb(song.id)
+      else for (let id of todo) renderSongThumb(id)
       if (activeId) renderDrawerThumb(activeId)
     })
   }
