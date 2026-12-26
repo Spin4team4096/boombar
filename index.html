@@ -183,7 +183,7 @@ footer { border-top: 1px solid #241b14; margin-top: 16px; padding-top: 10px; fon
         <div class="row"><label for="waterSide">Side push</label><input id="waterSide" type="range" min="0" max="250" step="5" value="100" title="Lateral push when the bar pattern shifts sideways (sweeps, sliding notes)"><output id="waterSideOut"></output></div>
         <div class="row"><label for="waterCols">Columns</label><input id="waterCols" type="range" min="32" max="128" step="4" value="96"><output id="waterColsOut"></output></div>
         <div class="row"><label for="waterRows">Rows</label><input id="waterRows" type="range" min="2" max="32" step="1" value="10"><output id="waterRowsOut"></output></div>
-        <div class="row"><label for="dropSize">Droplet size</label><input id="dropSize" type="range" min="25" max="200" step="5" value="100" title="Physics grain: smaller = finer droplets (more particles, fits tighter crevices)"><output id="dropSizeOut"></output></div>
+        <div class="row"><label for="dropSize">Droplet size</label><input id="dropSize" type="range" min="25" max="200" step="5" value="75" title="Physics grain: smaller = finer droplets (more particles, fits tighter crevices)"><output id="dropSizeOut"></output></div>
         <div class="span-info" id="waterInfo"></div>
         <div class="row"><label for="waterPush">Bar push</label><input id="waterPush" type="range" min="0" max="3" step="0.1" value="0.7"><output id="waterPushOut"></output></div>
         <div class="row"><label for="waterOpacity">Opacity</label><input id="waterOpacity" type="range" min="15" max="85" step="1" value="64"><output id="waterOpacityOut"></output></div>
@@ -1820,7 +1820,7 @@ let S = {
   shape: 'bars', combine: 24, barMode: 'solid', bar1: '#ff8000', bar2: '#ff8000',
   bgMode: 'pulse', pulseCol: '#ff8000', pulseGain: 100, pulseMin: 32, pulseMax: 64, pulseMix: 50, shake: 32, bg1: '#ff8000', bg2: '#ff8000',
   radius: 0, glow: 0,
-  water: true, waterPhys: 'slope', waterCols: 96, waterRows: 10, dropSize: 100, blobSize: 100, blobby: 100, waterPush: 0.7, waterOpacity: 64, waterColor: '#ff8000',
+  water: true, waterPhys: 'slope', waterCols: 96, waterRows: 10, dropSize: 75, blobSize: 100, blobby: 100, waterPush: 0.7, waterOpacity: 64, waterColor: '#ff8000',
   waterSpeed: 1.25, waterGrav: 100, waterSide: 100, endHold: 0,
   enc: 'h264', mp4q: 'high', ffCodec: 'h264', ffPreset: 'slow', ffCrf: 16, ffChroma: '420',
   vol: 60
