@@ -183,9 +183,12 @@ footer { border-top: 1px solid #241b14; margin-top: 16px; padding-top: 10px; fon
         <div class="row"><label for="waterSide">Side push</label><input id="waterSide" type="range" min="0" max="250" step="5" value="100" title="Lateral push when the bar pattern shifts sideways (sweeps, sliding notes)"><output id="waterSideOut"></output></div>
         <div class="row"><label for="waterCols">Columns</label><input id="waterCols" type="range" min="32" max="128" step="4" value="96"><output id="waterColsOut"></output></div>
         <div class="row"><label for="waterRows">Rows</label><input id="waterRows" type="range" min="2" max="32" step="1" value="10"><output id="waterRowsOut"></output></div>
+        <div class="row"><label for="dropSize">Droplet size</label><input id="dropSize" type="range" min="25" max="200" step="5" value="100" title="Physics grain: smaller = finer droplets (more particles, fits tighter crevices)"><output id="dropSizeOut"></output></div>
         <div class="span-info" id="waterInfo"></div>
         <div class="row"><label for="waterPush">Bar push</label><input id="waterPush" type="range" min="0" max="3" step="0.1" value="0.7"><output id="waterPushOut"></output></div>
         <div class="row"><label for="waterOpacity">Opacity</label><input id="waterOpacity" type="range" min="15" max="85" step="1" value="64"><output id="waterOpacityOut"></output></div>
+        <div class="row"><label for="blobSize">Blob size</label><input id="blobSize" type="range" min="25" max="200" step="5" value="100" title="Visual blob radius only — does not change physics"><output id="blobSizeOut"></output></div>
+        <div class="row"><label for="blobby">Blobbyness</label><input id="blobby" type="range" min="50" max="200" step="5" value="100" title="Higher = gooier merged blobs · lower = tighter separate drops"><output id="blobbyOut"></output></div>
         <div class="row two"><label for="waterColor">Water colour</label><label class="cbox"><input id="waterColor" type="color" value="#ff8000"><span>Colour</span></label></div>
       </div>
     </div>
@@ -565,7 +568,7 @@ function createLiveWaterEngine() {
   let SW = 1920, SH = 1080, padX = 0
   let barZoneH = SW/3, botPx = SH, plotH = barZoneH
   let plotW = SW
-  let cols = Math.max(16, Math.min(160, Math.round(S.waterCols || 64))), rows = Math.max(2, Math.min(32, Math.round(S.waterRows || 6)))
+  let wres = waterResolution(S.waterCols, S.waterRows, S.dropSize), cols = wres.cols, rows = wres.rows
   let push = S.waterPush
   let speed = S.waterSpeed != null ? Math.max(0.1, Math.min(4, S.waterSpeed)) : 1
   let grav = Math.max(0, S.waterGrav/100)
@@ -575,9 +578,10 @@ function createLiveWaterEngine() {
   let nSub = speed > 1 ? Math.ceil(speed-1e-9) : 1
   let r = speed/nSub, r2 = r*r
   let ds = plotW/cols, h = 2.4*ds, dt = 1/60, dtS = dt*r
+  let ref = plotW/96
   let N = cols*rows
-  let g = 55*ds*grav, kP = 0.06, kN = 0.26, visc = 0.03, drag = Math.exp(-0.6*dtS), restF = 1.1
-  let inset = 0.2*ds, wallPad = 0.35*ds, topWall = 3, maxV = 90*ds, maxD = 0.35*ds*r2
+  let g = 55*ref*grav, kP = 0.06, kN = 0.26, visc = 0.03*ref/ds, drag = Math.exp(-0.6*dtS), restF = 1.1
+  let inset = 0.2*ds, wallPad = 0.35*ds, topWall = 3, maxV = 90*ref, maxD = Math.min(0.35*ref, 0.5*ds)*r2
   let pf = (1+push)*speed-1
   if (pf < 0) pf = 0
   let rho0 = waterLattice(ds, h)*restF
@@ -677,7 +681,7 @@ function createLiveWaterEngine() {
     dyA.fill(0)
     for (let p = 0; p < nPairs; p++) {
       let i = pI[p], j = pJ[p], w = 1-pQ[p]
-      let d = ds*r2*(kP*((rho[i]-rho0)+(rho[j]-rho0))*w+kN*(rhoN[i]+rhoN[j])*w*w)
+      let d = ref*r2*(kP*((rho[i]-rho0)+(rho[j]-rho0))*w+kN*(rhoN[i]+rhoN[j])*w*w)
       d = d < -maxD ? -maxD : d > maxD ? maxD : d
       let nx = pNX[p]*d, ny = pNY[p]*d
       dxA[i] += nx
@@ -950,6 +954,20 @@ function computePulse(mat, B, nFrames, curve, mix) {
   return out
 }
 
+function waterResolution(cols, rows, dropSize) {
+  let scale = Math.max(0.25, Math.min(2, (dropSize != null ? dropSize : 100)/100))
+  let c = Math.round((cols || 64)/scale), r = Math.round((rows || 6)/scale)
+  c = Math.max(16, Math.min(512, c))
+  r = Math.max(2, Math.min(128, r))
+  let n = c*r
+  if (n > 16000) {
+    let k = Math.sqrt(16000/n)
+    c = Math.max(16, Math.floor(c*k))
+    r = Math.max(2, Math.floor(r*k))
+  }
+  return {cols: c, rows: r}
+}
+
 function waterLattice(ds, h) {
   let rho = 0, rmax = Math.ceil(h/ds)
   for (let dy = -rmax; dy <= rmax; dy++) for (let dx = -rmax; dx <= rmax; dx++) {
@@ -1020,7 +1038,7 @@ async function simulateWater(mat, B, nFrames, opt, progress, cancelled) {
   let SW = 1920, SH = 1080, padX = 0
   let barZoneH = SW/3, botPx = SH, plotH = barZoneH
   let plotW = SW
-  let cols = Math.max(16, Math.min(160, Math.round(opt.cols || 64))), rows = Math.max(2, Math.min(32, Math.round(opt.rows || 6)))
+  let wres = waterResolution(opt.cols, opt.rows, opt.dropSize), cols = wres.cols, rows = wres.rows
   let push = opt.push != null ? opt.push : 1
   let curve = opt.curve != null ? opt.curve : 1
   let slopeMode = opt.phys != 'bars'
@@ -1031,9 +1049,10 @@ async function simulateWater(mat, B, nFrames, opt, progress, cancelled) {
   let nSub = speed > 1 ? Math.ceil(speed-1e-9) : 1
   let r = speed/nSub, r2 = r*r
   let ds = plotW/cols, h = 2.4*ds, dt = 1/60, dtS = dt*r
+  let ref = plotW/96
   let N = cols*rows
-  let g = 55*ds*grav, kP = 0.06, kN = 0.26, visc = 0.03, drag = Math.exp(-0.6*dtS), restF = 1.1
-  let inset = 0.2*ds, wallPad = 0.35*ds, topWall = 3, maxV = 90*ds, maxD = 0.35*ds*r2
+  let g = 55*ref*grav, kP = 0.06, kN = 0.26, visc = 0.03*ref/ds, drag = Math.exp(-0.6*dtS), restF = 1.1
+  let inset = 0.2*ds, wallPad = 0.35*ds, topWall = 3, maxV = 90*ref, maxD = Math.min(0.35*ref, 0.5*ds)*r2
   let pf = (1+push)*speed-1
   if (pf < 0) pf = 0
   let rho0 = waterLattice(ds, h)*restF
@@ -1137,7 +1156,7 @@ async function simulateWater(mat, B, nFrames, opt, progress, cancelled) {
     dyA.fill(0)
     for (let p = 0; p < nPairs; p++) {
       let i = pI[p], j = pJ[p], w = 1-pQ[p]
-      let d = ds*r2*(kP*((rho[i]-rho0)+(rho[j]-rho0))*w+kN*(rhoN[i]+rhoN[j])*w*w)
+      let d = ref*r2*(kP*((rho[i]-rho0)+(rho[j]-rho0))*w+kN*(rhoN[i]+rhoN[j])*w*w)
       d = d < -maxD ? -maxD : d > maxD ? maxD : d
       let nx = pNX[p]*d, ny = pNY[p]*d
       dxA[i] += nx
@@ -1467,13 +1486,14 @@ varying vec2 vLocal;
 varying float vDrop;
 varying vec2 vCenter;
 uniform float uStep;
+uniform float uPow;
 ${WATER_TERRAIN}
 void main() {
   float w = 1.0+vDrop*0.36*vLocal.x;
   vec2 q = vec2(vLocal.x, vLocal.y/max(w, 0.35));
   float d2 = dot(q, q);
   float f = max(0.0, 1.0-d2);
-  f = f*f;
+  f = pow(f, uPow);
   if (f <= 0.0) discard;
   vec2 P = vec2(gl_FragCoord.x, uH-gl_FragCoord.y);
   if (P.y > terrainTop(P.x)+0.8) discard;
@@ -1575,7 +1595,7 @@ function createWaterGL(W, H) {
   return {cv, gl, W, H, p1, p2, vbo, quad, tex, fbo, terr, vdata: null, vcap: 0, texData: null, tcap: 0,
     a1Pos: gl.getAttribLocation(p1, 'aPos'), a1Local: gl.getAttribLocation(p1, 'aLocal'), a1Drop: gl.getAttribLocation(p1, 'aDrop'), a1Center: gl.getAttribLocation(p1, 'aCenter'),
     a2Quad: gl.getAttribLocation(p2, 'aQuad'),
-    u1: {step: g1('uStep'), h: g1('uH'), padX: g1('uPadX'), slot: g1('uSlot'), botPx: g1('uBotPx'), bars: g1('uBars'), shape: g1('uShape'), terrW: g1('uTerrW'), terrain: g1('uTerrain')},
+    u1: {step: g1('uStep'), pow: g1('uPow'), h: g1('uH'), padX: g1('uPadX'), slot: g1('uSlot'), botPx: g1('uBotPx'), bars: g1('uBars'), shape: g1('uShape'), terrW: g1('uTerrW'), terrain: g1('uTerrain')},
     u2: {field: g2('uField'), color: g2('uColor'), alpha: g2('uAlpha'), texel: g2('uTexel'), th: g2('uTh'), soft: g2('uSoft'), w: g2('uW'), h: g2('uH'), padX: g2('uPadX'), slot: g2('uSlot'), botPx: g2('uBotPx'), bars: g2('uBars'), shape: g2('uShape'), terrW: g2('uTerrW'), terrain: g2('uTerrain')}}
 }
 
@@ -1587,7 +1607,7 @@ function drawWaterGL(g, w, wd, kk, W, H, o, mat, B) {
     w.vcap = need
   }
   let vd = w.vdata
-  let dsPx = W*0.96/wd.cols, sprR = dsPx*1.9
+  let dsPx = W*0.96/wd.cols, sprR = dsPx*1.9*(o.blobSize != null ? o.blobSize : 1)
   let base = kk*N, pbase = (kk > 0 ? kk-1 : kk)*N
   let qx = W/65535, qy = H/65535, pi = 0
   for (let i = 0; i < N; i++) {
@@ -1664,6 +1684,7 @@ function drawWaterGL(g, w, wd, kk, W, H, o, mat, B) {
   gl.blendFunc(gl.ONE, gl.ONE)
   gl.useProgram(w.p1)
   gl.uniform1f(w.u1.step, slot*0.7)
+  gl.uniform1f(w.u1.pow, 2/Math.max(0.01, o.blobby != null ? o.blobby : 1))
   gl.uniform1f(w.u1.h, H)
   gl.uniform1f(w.u1.padX, padX)
   gl.uniform1f(w.u1.slot, slot)
@@ -1724,7 +1745,7 @@ function drawWaterGL(g, w, wd, kk, W, H, o, mat, B) {
 function drawWater2D(g, wd, kk, W, H, o) {
   let rgb = hexRgb(o.waterColor || '#ffb02e')
   let alpha = o.waterOpacity != null ? o.waterOpacity : 0.5
-  let dsPx = W*0.96/wd.cols, rr = dsPx*1.09
+  let dsPx = W*0.96/wd.cols, rr = dsPx*1.09*(o.blobSize != null ? o.blobSize : 1)
   let N = wd.n, xs = wd.xs, ys = wd.ys, base = kk*N, pbase = (kk > 0 ? kk-1 : kk)*N
   let qx = W/65535, qy = H/65535
   g.save()
@@ -1769,7 +1790,7 @@ let S = {
   shape: 'bars', combine: 24, barMode: 'solid', bar1: '#ff8000', bar2: '#ff8000',
   bgMode: 'pulse', pulseCol: '#ff8000', pulseGain: 100, pulseMin: 32, pulseMax: 64, pulseMix: 50, shake: 32, bg1: '#ff8000', bg2: '#ff8000',
   radius: 0, glow: 0,
-  water: true, waterPhys: 'slope', waterCols: 96, waterRows: 10, waterPush: 0.7, waterOpacity: 64, waterColor: '#ff8000',
+  water: true, waterPhys: 'slope', waterCols: 96, waterRows: 10, dropSize: 100, blobSize: 100, blobby: 100, waterPush: 0.7, waterOpacity: 64, waterColor: '#ff8000',
   waterSpeed: 1.25, waterGrav: 100, waterSide: 100, endHold: 0,
   enc: 'h264', mp4q: 'high', ffCodec: 'h264', ffPreset: 'slow', ffCrf: 16, ffChroma: '420',
   vol: 60
@@ -1844,7 +1865,11 @@ function refreshLabels() {
   setText('topOut', `${S.topPct}%`)
   setText('waterColsOut', S.waterCols)
   setText('waterRowsOut', S.waterRows)
-  setText('waterInfo', `${S.waterCols*S.waterRows} drops · ${(1920/S.waterCols).toFixed(1)} px spacing`)
+  setText('dropSizeOut', `${S.dropSize}%`)
+  setText('blobSizeOut', `${S.blobSize}%`)
+  setText('blobbyOut', `${S.blobby}%`)
+  let wres = waterResolution(S.waterCols, S.waterRows, S.dropSize)
+  setText('waterInfo', `${wres.cols*wres.rows} drops · ${(1920/wres.cols).toFixed(1)} px spacing`)
   setText('waterPushOut', `${S.waterPush.toFixed(1)}×`)
   setText('waterOpacityOut', `${S.waterOpacity}%`)
   setText('waterOnOut', S.water ? 'On' : 'Off')
@@ -1949,7 +1974,7 @@ function applyRes() {
 }
 
 function lookOpts() {
-  return {bgMode: S.bgMode, pulse: S.bgMode == 'pulse' ? pulse : null, shakePulse: pulse, shake: S.shake/100, shakeSeed: frameIdx, pulseCol: S.pulseCol, pulseGain: S.pulseGain/100, pulseMin: S.pulseMin/100, pulseMax: S.pulseMax/100, bg1: S.bg1, bg2: S.bg2, shape: S.shape, combine: S.combine/100, barMode: S.barMode, bar1: S.bar1, bar2: S.bar2, radius: S.radius/100, glow: S.glow, curve: S.curve, matte: rendering && S.bgMode == 'transparent', water: S.water && water ? water : null, waterColor: S.waterColor, waterOpacity: S.waterOpacity/100}
+  return {bgMode: S.bgMode, pulse: S.bgMode == 'pulse' ? pulse : null, shakePulse: pulse, shake: S.shake/100, shakeSeed: frameIdx, pulseCol: S.pulseCol, pulseGain: S.pulseGain/100, pulseMin: S.pulseMin/100, pulseMax: S.pulseMax/100, bg1: S.bg1, bg2: S.bg2, shape: S.shape, combine: S.combine/100, barMode: S.barMode, bar1: S.bar1, bar2: S.bar2, radius: S.radius/100, glow: S.glow, curve: S.curve, matte: rendering && S.bgMode == 'transparent', water: S.water && water ? water : null, waterColor: S.waterColor, waterOpacity: S.waterOpacity/100, blobSize: S.blobSize/100, blobby: S.blobby/100}
 }
 
 function drawNow() {
@@ -2075,7 +2100,7 @@ async function autoHoldProbe(id, tAna, tProc) {
   setStatus('Auto-settling water…')
   setProgress(0.02)
   let t0 = performance.now()
-  let probe = await simulateWater(extMat, B, extF, {curve: S.curve, combine: S.combine/100, phys: S.waterPhys, cols: S.waterCols, rows: S.waterRows, push: S.waterPush, speed: S.waterSpeed, grav: S.waterGrav/100, side: S.waterSide/100, rest: {from: lastAct+1, hold: Math.round(FPS/2), margin: 15}},
+  let probe = await simulateWater(extMat, B, extF, {curve: S.curve, combine: S.combine/100, phys: S.waterPhys, cols: S.waterCols, rows: S.waterRows, dropSize: S.dropSize, push: S.waterPush, speed: S.waterSpeed, grav: S.waterGrav/100, side: S.waterSide/100, rest: {from: lastAct+1, hold: Math.round(FPS/2), margin: 15}},
     p => { if (id == anRunId) setProgress(Math.max(0.02, Math.min(0.99, p))) },
     () => id != anRunId)
   if (id != anRunId) return
@@ -2152,7 +2177,7 @@ async function runWater() {
   updateControls()
   setStatus('Simulating water…')
   let t0 = performance.now()
-  let res = await simulateWater(mat, matB, nFrames, {curve: S.curve, combine: S.combine/100, phys: S.waterPhys, cols: S.waterCols, rows: S.waterRows, push: S.waterPush, speed: S.waterSpeed, grav: S.waterGrav/100, side: S.waterSide/100},
+  let res = await simulateWater(mat, matB, nFrames, {curve: S.curve, combine: S.combine/100, phys: S.waterPhys, cols: S.waterCols, rows: S.waterRows, dropSize: S.dropSize, push: S.waterPush, speed: S.waterSpeed, grav: S.waterGrav/100, side: S.waterSide/100},
     p => { if (id == waterRunId) setProgress(Math.max(0.01, Math.min(0.99, p))) },
     () => id != waterRunId || rendering)
   if (id != waterRunId) return
@@ -2401,7 +2426,7 @@ function updateControls() {
   byId('openBtn').disabled = lock || liveOn
   byId('mp4Btn').disabled = !ready || analysisBusy || waterBusy || rendering || liveOn
   byId('pngBtn').disabled = ((!ready && !liveOn) || rendering)
-  for (let id of ['bars', 'lowNote', 'q', 'res', 'attack', 'release', 'level', 'iso', 'gate', 'amb', 'curve', 'floorPct', 'topPct', 'pulseGain', 'pulseMin', 'pulseMax', 'pulseMix', 'shake', 'shape', 'combine', 'waterOn', 'waterPhys', 'waterCols', 'waterRows', 'waterPush', 'waterOpacity', 'waterColor', 'waterSpeed', 'waterGrav', 'waterSide', 'endHold', 'enc', 'mp4q', 'ffCodec', 'ffPreset', 'ffCrf', 'ffChroma']) byId(id).disabled = lock
+  for (let id of ['bars', 'lowNote', 'q', 'res', 'attack', 'release', 'level', 'iso', 'gate', 'amb', 'curve', 'floorPct', 'topPct', 'pulseGain', 'pulseMin', 'pulseMax', 'pulseMix', 'shake', 'shape', 'combine', 'waterOn', 'waterPhys', 'waterCols', 'waterRows', 'dropSize', 'blobSize', 'blobby', 'waterPush', 'waterOpacity', 'waterColor', 'waterSpeed', 'waterGrav', 'waterSide', 'endHold', 'enc', 'mp4q', 'ffCodec', 'ffPreset', 'ffCrf', 'ffChroma']) byId(id).disabled = lock
   if (liveOn) byId('endHold').disabled = true
   if (rendering) for (let e of document.querySelectorAll('.panel input, .panel select, .panel button')) e.disabled = true
   setText('micBtn', liveOn ? 'Stop mic' : 'Live mic')
@@ -2461,7 +2486,7 @@ function saveVol() {
 }
 
 function pullNumericValues() {
-  for (let id of ['bars', 'lowNote', 'q', 'attack', 'release', 'level', 'iso', 'gate', 'amb', 'curve', 'floorPct', 'topPct', 'pulseGain', 'pulseMin', 'pulseMax', 'pulseMix', 'shake', 'combine', 'radius', 'glow', 'waterCols', 'waterRows', 'waterPush', 'waterOpacity', 'waterSpeed', 'waterGrav', 'waterSide', 'endHold', 'ffCrf']) S[id] = parseFloat(byId(id).value)
+  for (let id of ['bars', 'lowNote', 'q', 'attack', 'release', 'level', 'iso', 'gate', 'amb', 'curve', 'floorPct', 'topPct', 'pulseGain', 'pulseMin', 'pulseMax', 'pulseMix', 'shake', 'combine', 'radius', 'glow', 'waterCols', 'waterRows', 'dropSize', 'blobSize', 'blobby', 'waterPush', 'waterOpacity', 'waterSpeed', 'waterGrav', 'waterSide', 'endHold', 'ffCrf']) S[id] = parseFloat(byId(id).value)
 }
 
 function exportSettings() {
@@ -2589,6 +2614,9 @@ function syncUI() {
   byId('waterPhys').value = S.waterPhys
   byId('waterCols').value = S.waterCols
   byId('waterRows').value = S.waterRows
+  byId('dropSize').value = S.dropSize
+  byId('blobSize').value = S.blobSize
+  byId('blobby').value = S.blobby
   byId('waterSpeed').value = S.waterSpeed
   byId('waterGrav').value = S.waterGrav
   byId('waterSide').value = S.waterSide
@@ -3038,6 +3066,8 @@ function initUI() {
   bindLook('glow', 'glow')
   bindLook('shake', 'shake')
   bindLook('combine', 'combine')
+  bindLook('blobSize', 'blobSize')
+  bindLook('blobby', 'blobby')
   byId('shape').addEventListener('change', () => {
     S.shape = byId('shape').value
     refreshLook()
@@ -3186,6 +3216,15 @@ function initUI() {
   })
   byId('waterRows').addEventListener('change', () => {
     S.waterRows = parseFloat(byId('waterRows').value)
+    refreshLabels()
+    waterSettingsChanged()
+  })
+  byId('dropSize').addEventListener('input', () => {
+    S.dropSize = parseFloat(byId('dropSize').value)
+    refreshLabels()
+  })
+  byId('dropSize').addEventListener('change', () => {
+    S.dropSize = parseFloat(byId('dropSize').value)
     refreshLabels()
     waterSettingsChanged()
   })
