@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Boombar Batch</title>
+<link rel="stylesheet" href="shared/app.css">
+<link rel="stylesheet" href="shared/batch.css">
+</head>
+<body class="batch-page">
+<div class="batch-shell">
+  <header class="batch-header">
+    <div class="batch-title">
+      <h1>Boombar Batch</h1>
+      <div class="batch-sub">AI-assisted tool (OpenCode) · <span id="outDir"></span></div>
+    </div>
+    <div class="batch-head-actions">
+      <label class="head-field">Workers <select id="workers"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option><option value="4">4</option></select></label>
+      <button id="startBtn" class="btn mp4" type="button">Render All</button>
+    </div>
+  </header>
+
+  <div class="batch-layout">
+    <main class="batch-main" id="batchMain">
+      <section class="batch-panel global-panel">
+        <div class="panel-head">
+          <h2>Global settings</h2>
+          <button id="globalToggle" class="btn small" type="button">Collapse</button>
+        </div>
+        <div id="globalBody">
+          <div class="global-all-row">
+            <span class="clabel">All colours</span>
+            <span id="globalAllColorHost"></span>
+            <span class="hint-inline">Sets every colour globally (songs can override).</span>
+          </div>
+          <div id="globalControls" class="controls-grid"></div>
+          <div class="thumb-frame-row">
+            <span class="hint-inline">Thumbnails use a preprocessed 25%-droplet liquid snapshot from New World, 02:32 + frame 40 — rendered live with each song's settings (no per-song simulation).</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="batch-panel songs-panel">
+        <div class="panel-head">
+          <h2>Songs <span id="songCount" class="count-pill"></span></h2>
+          <div class="hint-inline" id="songHint">Click a song to edit colours; Advanced opens on the side.</div>
+        </div>
+        <div id="songList" class="song-list"></div>
+      </section>
+
+      <section class="batch-panel progress-panel hidden" id="progressPanel">
+        <div class="panel-head">
+          <h2>Batch status</h2>
+          <span id="batchOverall" class="hint-inline"></span>
+        </div>
+        <div class="overall-bar"><div id="overallFill"></div></div>
+        <div id="jobList" class="job-list"></div>
+      </section>
+    </main>
+
+    <aside id="drawer" class="drawer" aria-hidden="true">
+      <div class="drawer-head">
+        <div class="drawer-title-wrap">
+          <h2 id="drawerTitle">Advanced</h2>
+          <div id="drawerSub" class="batch-sub"></div>
+        </div>
+        <button id="drawerClose" class="btn small" type="button">Close</button>
+      </div>
+      <div class="drawer-body">
+        <div class="drawer-thumb-wrap">
+          <img id="drawerThumb" class="drawer-thumb" alt="Song thumbnail preview">
+          <div id="drawerThumbStatus" class="thumb-overlay"></div>
+        </div>
+        <div class="drawer-tools">
+          <button id="resetSongBtn" class="btn small" type="button">Reset song to global</button>
+          <span id="overrideCount" class="hint-inline"></span>
+        </div>
+        <div id="drawerControls"></div>
+      </div>
+    </aside>
+  </div>
+  <footer class="batch-footer">AI-assisted tool (built with OpenCode) · runs locally · no uploads.</footer>
+</div>
+
+<script src="shared/schema.js"></script>
+<script src="shared/core.js"></script>
+<script src="shared/app.js"></script>
+<script src="shared/thumbnail.js"></script>
+<script src="shared/batch-ui.js"></script>
+</body>
+</html>

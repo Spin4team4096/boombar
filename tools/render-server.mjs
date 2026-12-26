@@ -382,6 +382,18 @@ let server = http.createServer(async (req, res) => {
     } catch (e) { json(res, 500, {ok: false, error: 'index.html not found'}) }
     return
   }
+  if (req.method == 'GET' && u.pathname.startsWith('/shared/')) {
+    let name = u.pathname.slice('/shared/'.length)
+    if (!/^[A-Za-z0-9_.-]+$/.test(name)) { res.writeHead(404); res.end(); return }
+    let f = path.join(ROOT, 'shared', name)
+    if (!fs.existsSync(f)) { res.writeHead(404); res.end(); return }
+    let ext = path.extname(f)
+    let ct = ext == '.css' ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8'
+    let b = fs.readFileSync(f)
+    res.writeHead(200, {'Content-Type': ct, 'Content-Length': b.length, 'Cache-Control': 'no-store'})
+    res.end(b)
+    return
+  }
   if (req.method == 'GET' && u.pathname == '/favicon.ico') { res.writeHead(204); res.end(); return }
   if (req.method == 'GET' && u.pathname == '/api/health') {
     json(res, 200, {ok: true, ffmpeg: ffOk, version: ffVersion, encoders, outDir: OUT_DIR, port: PORT, error: ffOk ? null : 'ffmpeg not found — install ffmpeg or pass --ffmpeg /path/to/ffmpeg'})

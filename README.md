@@ -43,6 +43,23 @@ Notes:
 - The helper sends frames as lossless PNG over a localhost WebSocket and pipes them straight into ffmpeg (no temp frame files). Rendering is slower than real time; a 3–4 minute song can take several minutes depending on codec/preset.
 - Only one render runs at a time; closing the page cancels it and cleans up temp files.
 
+
+## Batch renderer (local)
+
+Right-click audio files in Nemo → **Visualizer…**, or run:
+
+```bash
+~/bin/boombar-batch [--out DIR] [--port 17778] song1.mp3 song2.wav ...
+```
+
+This opens a local web wizard (`http://127.0.0.1:17778`) with global settings, per-song colour overrides, and a side **Advanced** drawer for full per-song settings. Rendering uses headless Chromium with the browser **AV1 4:4:4 + Opus MP4** WebCodecs encoder (same renderer as the site) and writes MP4s straight into the chosen output folder. Default batch droplet size is 25%.
+
+- Requires `puppeteer-core` resolvable by Node (available from `~/node_modules` on this machine; otherwise `npm install puppeteer-core`) and `/usr/bin/chromium`.
+- Every song gets a live **thumbnail preview** from a single preprocessed snapshot (`shared/thumbnail-snapshot.json`): 25%-droplet water positions + bars/pulse extracted from New World at 02:32 + frame 40 (frame 9160). Each thumbnail is just that one frame rendered live with the song's effective settings; colour/visual changes re-render instantly with no simulation. Re-run `tools/make-thumbnail-snapshot.mjs` to regenerate the snapshot.
+- Rendering uses a worker pool (default 2 Chromium processes, configurable 1–4) with a RAM guard.
+- The shared engine, settings schema, and CSS live in `shared/` and are reused by `index.html`, `batch.html`, and the headless workers; `index.html` still works directly from `file://`.
+- Restart any running single-song `tools/render-server.mjs` after updating, since it now serves `shared/` assets too.
+
 ## Deploy
 
 Hosted on Vercel as a static site from this repo (framework preset: Other, no build command, output directory: root). Custom domain `boombar.spin4team.com` points to Vercel via DNS. The helper is not used on Vercel; hosted visitors get the browser encoders.

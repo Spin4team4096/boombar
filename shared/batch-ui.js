@@ -1,0 +1,421 @@
+(function () {
+  let qs = new URLSearchParams(location.search)
+  let TOKEN = qs.get('t') || ''
+  let session = null
+  let files = []
+  let globalS = null
+  let overrides = {}
+  let baseSnapshot = null
+  let activeId = null
+  let globalRefs = new Map()
+  let globalAllColorField = null
+  let drawerRefs = new Map()
+  let cardRefs = new Map()
+  let renderRunning = false
+  let renderJobs = []
+  let thumbRenderQueued = false
+
+  let $ = id => document.getElementById(id)
+  let el = (tag, cls) => { let e = document.createElement(tag); if (cls) e.className = cls; return e }
+  let apiUrl = p => p + (p.includes('?') ? '&' : '?') + 't=' + encodeURIComponent(TOKEN)
+  async function api(p, opts) { return await fetch(apiUrl(p), opts) }
+
+  function fmtVal(c, v) {
+    if (c.type != 'range') return ''
+    let d = (String(c.step).includes('.') ? String(c.step).split('.')[1].length : 0)
+    let s = d ? Number(v).toFixed(d) : String(Math.round(Number(v)))
+    return s + (c.unit || '')
+  }
+
+  function makeColorField(value, onChange) {
+    let wrap = el('div', 'color-field')
+    let picker = el('input')
+    picker.type = 'color'
+    picker.value = /^#[0-9a-f]{6}$/i.test(value) ? value : '#ff8000'
+    let text = el('input')
+    text.type = 'text'
+    text.value = picker.value
+    text.spellcheck = false
+    let set = col => {
+      col = boombarParseColor(col)
+      if (!col) { text.classList.add('invalid'); return false }
+      text.classList.remove('invalid')
+      picker.value = col
+      text.value = col
+      onChange(col)
+      return true
+    }
+    picker.addEventListener('input', () => set(picker.value))
+    text.addEventListener('input', () => {
+      let col = boombarParseColor(text.value)
+      if (col) { picker.value = col; text.classList.remove('invalid'); onChange(col) }
+      else text.classList.add('invalid')
+    })
+    text.addEventListener('blur', () => { text.value = picker.value; text.classList.remove('invalid') })
+    wrap.append(picker, text)
+    wrap._set = col => { col = boombarParseColor(col) || '#ff8000'; picker.value = col; text.value = col; text.classList.remove('invalid') }
+    wrap._get = () => picker.value
+    return wrap
+  }
+
+  function makeControlRow(c, getter, setter, opts) {
+    opts = opts || {}
+    let row = el('div', 'control-row')
+    row.dataset.key = c.key
+    let lab = el('label')
+    lab.textContent = c.label
+    row.appendChild(lab)
+    let refs = {row}
+    if (c.type == 'range') {
+      let inp = el('input')
+      inp.type = 'range'; inp.min = c.min; inp.max = c.max; inp.step = c.step
+      inp.value = getter()
+      let out = el('output')
+      out.textContent = fmtVal(c, getter())
+      inp.addEventListener('input', () => { let v = parseFloat(inp.value); out.textContent = fmtVal(c, v); setter(v) })
+      row.append(inp, out)
+      refs.set = v => { inp.value = v; out.textContent = fmtVal(c, v) }
+    } else if (c.type == 'select') {
+      let sel = el('select')
+      for (let o of c.options) { let op = el('option'); op.value = o[0]; op.textContent = o[1]; sel.appendChild(op) }
+      sel.value = getter()
+      sel.addEventListener('change', () => setter(sel.value))
+      row.appendChild(sel)
+      let out = el('output'); row.appendChild(out)
+      refs.set = v => { sel.value = v }
+    } else if (c.type == 'checkbox') {
+      let inp = el('input'); inp.type = 'checkbox'; inp.checked = !!getter()
+      inp.addEventListener('change', () => setter(inp.checked))
+      row.appendChild(inp)
+      let out = el('output'); row.appendChild(out)
+      refs.set = v => { inp.checked = !!v }
+    } else if (c.type == 'color') {
+      let cf = makeColorField(getter(), val => setter(val))
+      row.appendChild(cf)
+      let out = el('output'); row.appendChild(out)
+      refs.set = v => cf._set(v)
+    }
+    if (opts.onReset) {
+      let rb = el('button', 'btn small reset-btn')
+      rb.type = 'button'; rb.textContent = 'Reset'; rb.title = 'Reset to global'
+      rb.addEventListener('click', e => { e.preventDefault(); opts.onReset() })
+      row.appendChild(rb)
+    }
+    row._set = refs.set
+    return row
+  }
+
+  function applyGlobal(key, val) {
+    globalS[key] = val
+    if (key == 'pulseMin' && globalS.pulseMin > globalS.pulseMax) { globalS.pulseMax = globalS.pulseMin; let r = globalRefs.get('pulseMax'); if (r) r._set(globalS.pulseMax) }
+    if (key == 'pulseMax' && globalS.pulseMax < globalS.pulseMin) { globalS.pulseMin = globalS.pulseMax; let r = globalRefs.get('pulseMin'); if (r) r._set(globalS.pulseMin) }
+    if (BOOMBOAR_COLOR_KEYS.includes(key)) {
+      if (globalAllColorField) globalAllColorField._set(globalS.bar1)
+      for (let song of files) refreshSongCard(song.id)
+    }
+    syncDrawerValues()
+    if (!['enc', 'mp4q', 'res'].includes(key)) scheduleThumbRender()
+  }
+
+  function buildGlobalUI() {
+    let host = $('globalControls')
+    host.innerHTML = ''
+    globalRefs.clear()
+    for (let sec of BOOMBOAR_SECTIONS) {
+      let h = el('div', 'drawer-section-title')
+      h.style.gridColumn = '1 / -1'
+      h.textContent = sec.title
+      host.appendChild(h)
+      for (let c of sec.controls) {
+        let row = makeControlRow(c, () => globalS[c.key], v => applyGlobal(c.key, v))
+        globalRefs.set(c.key, row)
+        host.appendChild(row)
+      }
+    }
+    let gc = makeColorField(globalS.bar1, col => {
+      for (let k of BOOMBOAR_COLOR_KEYS) globalS[k] = col
+      for (let k of BOOMBOAR_COLOR_KEYS) { let r = globalRefs.get(k); if (r) r._set(col) }
+      for (let song of files) refreshSongCard(song.id)
+      syncDrawerValues(); scheduleThumbRender()
+    })
+    globalAllColorField = gc
+    let colorHost = $('globalAllColorHost')
+    if (colorHost) colorHost.appendChild(gc)
+  }
+
+  function effFor(id) {
+    let ov = overrides[id] || {}
+    return boombarCoerceSettings({...BOOMBOAR_DEFAULTS, ...globalS, ...ov}, BOOMBOAR_DEFAULTS)
+  }
+
+  function countOverrides(id) { return Object.keys(overrides[id] || {}).length }
+  function colorOverrideCount(id) {
+    let ov = overrides[id] || {}, n = 0
+    for (let k of BOOMBOAR_COLOR_KEYS) if (k in ov) n++
+    return n
+  }
+
+  function refreshSongCard(id) {
+    let ref = cardRefs.get(id)
+    if (!ref) return
+    let song = files.find(s => s.id == id)
+    let eff = effFor(id)
+    let n = countOverrides(id)
+    ref.meta.textContent = `${fmtTime(song.duration || 0)}${n ? ' · ' + n + ' override' + (n == 1 ? '' : 's') : ''}`
+    ref.color._set(eff.bar1)
+    ref.resetColors.style.visibility = colorOverrideCount(id) ? 'visible' : 'hidden'
+    ref.card.classList.toggle('active', activeId == id)
+  }
+
+  function renderSongList() {
+    let host = $('songList')
+    host.innerHTML = ''
+    cardRefs.clear()
+    $('songCount').textContent = files.length
+    for (let song of files) {
+      let card = el('div', 'song-card')
+      card.dataset.id = song.id
+      let wrap = el('div', 'song-thumb-wrap')
+      let img = el('img', 'song-thumb')
+      img.alt = song.name + ' thumbnail'
+      wrap.appendChild(img)
+      let info = el('div', 'song-info')
+      let nm = el('div', 'song-name'); nm.textContent = song.name; nm.title = song.name
+      let meta = el('div', 'song-meta')
+      let colors = el('div', 'song-colors')
+      let cl = el('span', 'clabel'); cl.textContent = 'All colours'
+      let colorWrap = makeColorField(effFor(song.id).bar1, col => applySongColors(song.id, col))
+      let rc = el('button', 'btn small'); rc.type = 'button'; rc.textContent = 'Use global'; rc.title = 'Clear per-song colour overrides'
+      rc.addEventListener('click', () => { clearSongColors(song.id) })
+      colors.append(cl, colorWrap, rc)
+      info.append(nm, meta, colors)
+      let actions = el('div', 'song-actions')
+      let adv = el('button', 'btn small'); adv.type = 'button'; adv.textContent = 'Advanced'
+      adv.addEventListener('click', () => openDrawer(song.id))
+      let rst = el('button', 'btn small'); rst.type = 'button'; rst.textContent = 'Reset song'
+      rst.addEventListener('click', () => resetSong(song.id))
+      actions.append(adv, rst)
+      card.append(wrap, info, actions)
+      wrap.addEventListener('click', () => openDrawer(song.id))
+      nm.style.cursor = 'pointer'
+      nm.addEventListener('click', () => openDrawer(song.id))
+      host.appendChild(card)
+      cardRefs.set(song.id, {card, img, meta, color: colorWrap, resetColors: rc, rst})
+      refreshSongCard(song.id)
+    }
+    scheduleThumbRender()
+  }
+
+  function applySongColors(id, col) {
+    col = boombarParseColor(col)
+    if (!col) return
+    let ov = overrides[id] || (overrides[id] = {})
+    for (let k of BOOMBOAR_COLOR_KEYS) ov[k] = col
+    refreshSongCard(id)
+    if (activeId == id) updateDrawerOverrideUI()
+    scheduleThumbRender()
+  }
+
+  function clearSongColors(id) {
+    let ov = overrides[id]
+    if (!ov) return
+    for (let k of BOOMBOAR_COLOR_KEYS) delete ov[k]
+    if (!Object.keys(ov).length) delete overrides[id]
+    refreshSongCard(id)
+    if (activeId == id) updateDrawerOverrideUI()
+    scheduleThumbRender()
+  }
+
+  function resetSong(id) {
+    delete overrides[id]
+    refreshSongCard(id)
+    if (activeId == id) { buildDrawerUI(); renderDrawerThumb(id) }
+    scheduleThumbRender()
+  }
+
+  function setSongSetting(id, key, val) {
+    let g = globalS[key]
+    let same = typeof val == 'number' && typeof g == 'number' ? Math.abs(val-g) < 1e-9 : val == g
+    let ov = overrides[id] || (overrides[id] = {})
+    if (same) delete ov[key]
+    else ov[key] = val
+    if (!Object.keys(ov).length) delete overrides[id]
+    refreshSongCard(id)
+    updateDrawerOverrideUI()
+    scheduleThumbRender()
+  }
+
+  function resetSongSetting(id, key) {
+    let ov = overrides[id]
+    if (ov) { delete ov[key]; if (!Object.keys(ov).length) delete overrides[id] }
+    refreshSongCard(id)
+    updateDrawerOverrideUI()
+    scheduleThumbRender()
+  }
+
+  function buildDrawerUI() {
+    if (!activeId) return
+    let song = files.find(s => s.id == activeId)
+    $('drawerTitle').textContent = song ? song.name : 'Advanced'
+    $('drawerSub').textContent = song ? fmtTime(song.duration || 0) + ' · Advanced overrides' : ''
+    let host = $('drawerControls')
+    host.innerHTML = ''
+    drawerRefs.clear()
+    for (let sec of BOOMBOAR_SECTIONS) {
+      let h = el('div', 'drawer-section-title'); h.textContent = sec.title; host.appendChild(h)
+      for (let c of sec.controls) {
+        let row = makeControlRow(c, () => effFor(activeId)[c.key], v => setSongSetting(activeId, c.key, v), {
+          onReset: () => resetSongSetting(activeId, c.key)
+        })
+        drawerRefs.set(c.key, row)
+        host.appendChild(row)
+      }
+    }
+    updateDrawerOverrideUI()
+  }
+
+  function updateDrawerOverrideUI() {
+    if (!activeId) return
+    let eff = effFor(activeId), ov = overrides[activeId] || {}
+    for (let [k, row] of drawerRefs) {
+      row.classList.toggle('overridden', k in ov)
+      if (row._set) row._set(eff[k])
+    }
+    $('overrideCount').textContent = countOverrides(activeId) ? countOverrides(activeId) + ' override' + (countOverrides(activeId) == 1 ? '' : 's') : 'Using global settings'
+    refreshSongCard(activeId)
+  }
+
+  function syncDrawerValues() { if (activeId) updateDrawerOverrideUI() }
+
+  function openDrawer(id) {
+    activeId = id
+    document.body.classList.add('drawer-open')
+    let d = $('drawer')
+    d.classList.add('open'); d.setAttribute('aria-hidden', 'false')
+    for (let [sid, ref] of cardRefs) ref.card.classList.toggle('active', sid == activeId)
+    buildDrawerUI()
+    renderDrawerThumb(id)
+  }
+
+  function closeDrawer() {
+    activeId = null
+    document.body.classList.remove('drawer-open')
+    let d = $('drawer')
+    d.classList.remove('open'); d.setAttribute('aria-hidden', 'true')
+    for (let [, ref] of cardRefs) ref.card.classList.remove('active')
+  }
+
+  function renderSongThumb(id) {
+    let ref = cardRefs.get(id)
+    if (!ref || !baseSnapshot) return
+    try {
+      let url = boombarRenderSnapshotThumbnail(baseSnapshot, effFor(id), 480, 270)
+      if (ref.img.src != url) ref.img.src = url
+    } catch (e) {}
+  }
+
+  function renderDrawerThumb(id) {
+    if (activeId != id || !baseSnapshot) return
+    try { $('drawerThumb').src = boombarRenderSnapshotThumbnail(baseSnapshot, effFor(id), 960, 540) } catch (e) {}
+  }
+
+  function scheduleThumbRender() {
+    if (thumbRenderQueued) return
+    thumbRenderQueued = true
+    requestAnimationFrame(() => {
+      thumbRenderQueued = false
+      for (let song of files) renderSongThumb(song.id)
+      if (activeId) renderDrawerThumb(activeId)
+    })
+  }
+
+  function renderJobRows(jobs) {
+    let host = $('jobList')
+    host.innerHTML = ''
+    for (let j of jobs) {
+      let row = el('div', 'job-row ' + j.state)
+      let nm = el('div', 'job-name'); nm.textContent = j.name; nm.title = j.name
+      let st = el('div', 'job-stage')
+      st.textContent = j.state == 'error' ? (j.error || j.stage) : j.state == 'done' ? ('Done · ' + (j.outPath || j.outName || '')) : (j.message || j.stage || j.state)
+      st.title = st.textContent
+      if (j.state == 'done' && j.outPath) st.title = j.outPath
+      let bar = el('div', 'job-bar'); let fill = el('div'); fill.style.width = Math.round((j.progress || 0)*100) + '%'; bar.appendChild(fill)
+      let pct = el('div', 'job-pct'); pct.textContent = Math.round((j.progress || 0)*100) + '%'
+      row.append(nm, st, bar, pct)
+      host.appendChild(row)
+    }
+  }
+
+  function handleStatus(st) {
+    if (st.jobs) {
+      renderRunning = !!st.running
+      renderJobs = st.jobs
+      if (renderJobs.length) {
+        $('progressPanel').classList.remove('hidden')
+        let done = renderJobs.filter(j => j.state == 'done').length, err = renderJobs.filter(j => j.state == 'error').length
+        let avg = renderJobs.reduce((a, j) => a + (j.progress || 0), 0) / renderJobs.length
+        $('batchOverall').textContent = renderRunning ? `${done}/${renderJobs.length} done${err ? ' · ' + err + ' failed' : ''} · ${Math.round(avg*100)}%` : `${done}/${renderJobs.length} done${err ? ' · ' + err + ' failed' : ''} · ${Math.round(avg*100)}%`
+        $('overallFill').style.width = Math.round(avg*100) + '%'
+        renderJobRows(renderJobs)
+      }
+    }
+    $('startBtn').disabled = renderRunning
+  }
+
+  async function pollStatus() {
+    try {
+      let r = await api('/api/status')
+      if (!r.ok) return
+      handleStatus(await r.json())
+    } catch (e) {}
+  }
+
+  async function startBatch() {
+    if (renderRunning) return
+    renderRunning = true
+    $('startBtn').disabled = true
+    $('progressPanel').classList.remove('hidden')
+    $('overallFill').style.width = '0%'
+    $('batchOverall').textContent = 'Starting…'
+    let body = {global: globalS, overrides, workers: parseInt($('workers').value, 10) || 2}
+    try {
+      let r = await api('/api/render', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
+      let j = await r.json()
+      if (!r.ok) throw new Error(j.error || 'Could not start batch')
+      renderJobs = files.map(f => ({id: f.id, name: f.name, state: 'queued', stage: 'Queued', progress: 0, message: ''}))
+      renderJobRows(renderJobs)
+      pollStatus()
+    } catch (e) {
+      renderRunning = false
+      $('startBtn').disabled = false
+      $('batchOverall').textContent = 'Error: ' + (e && e.message ? e.message : e)
+    }
+  }
+
+  async function init() {
+    if (!TOKEN) { document.body.innerHTML = '<p style="padding:20px">Missing session token.</p>'; return }
+    let r = await api('/api/session')
+    if (!r.ok) { document.body.innerHTML = '<p style="padding:20px">Session not found.</p>'; return }
+    session = await r.json()
+    files = session.files || []
+    globalS = boombarCoerceSettings(session.defaults || {}, BOOMBOAR_DEFAULTS)
+    $('outDir').textContent = 'Output: ' + session.outDir
+    let sr = await api('/api/thumbnail-snapshot')
+    if (sr.ok) { try { baseSnapshot = await sr.json() } catch (e) {} }
+    buildGlobalUI()
+    renderSongList()
+    $('startBtn').addEventListener('click', startBatch)
+    $('globalToggle').addEventListener('click', () => {
+      let body = $('globalBody')
+      let hidden = body.style.display == 'none'
+      body.style.display = hidden ? '' : 'none'
+      $('globalToggle').textContent = hidden ? 'Collapse' : 'Expand'
+    })
+    $('drawerClose').addEventListener('click', closeDrawer)
+    $('resetSongBtn').addEventListener('click', () => { if (activeId) resetSong(activeId) })
+    window.addEventListener('keydown', e => { if (e.key == 'Escape' && activeId) closeDrawer() })
+    setInterval(pollStatus, 300)
+  }
+
+  init().catch(e => { console.error(e) })
+})()
