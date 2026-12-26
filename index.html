@@ -156,7 +156,9 @@ footer { border-top: 1px solid #241b14; margin-top: 16px; padding-top: 10px; fon
       <h2>Look</h2>
       <div class="row two"><label>All colours</label><button id="setAllColorBtn" class="btn" type="button">Set every colour…</button><input id="allColorPicker" type="color" value="#ff8000"></div>
       <div class="row two"><label for="res">Resolution</label><select id="res"><option value="1280x720">1280 × 720</option><option value="1920x1080" selected>1920 × 1080</option><option value="2400x1350">2400 × 1350</option><option value="2880x1620">2880 × 1620</option></select></div>
-      <div class="row two"><label for="barMode">Bar fill</label><select id="barMode"><option value="hgrad">Gradient across bars</option><option value="vgrad" selected>Gradient vertical</option><option value="solid">Solid</option></select></div>
+      <div class="row two"><label for="shape">Style</label><select id="shape"><option value="bars" selected>Boom bars</option><option value="slope">Boom slope</option></select></div>
+      <div class="row" id="combineRow"><label for="combine">Combine</label><input id="combine" type="range" min="0" max="100" step="1" value="24" title="0% = raw points at each bar position · 100% = fully smoothed; blends point heights and curve for both bars and slope"><output id="combineOut"></output></div>
+      <div class="row two"><label for="barMode">Bar fill</label><select id="barMode"><option value="hgrad">Gradient across bars</option><option value="vgrad">Gradient vertical</option><option value="solid" selected>Solid</option></select></div>
       <div class="colors"><span class="clabel">Bar colours</span><label class="cbox"><input id="bar1" type="color" value="#ff8000"><span id="bar1Lab">Bottom</span></label><label class="cbox" id="bar2Box"><input id="bar2" type="color" value="#ff8000"><span id="bar2Lab">Top</span></label></div>
       <div class="row two"><label for="bgMode">Background</label><select id="bgMode"><option value="pulse" selected>Reactive (bar movement)</option><option value="solid">Solid</option><option value="grad">Gradient</option><option value="transparent">Transparent</option></select></div>
       <div class="row two" id="pulseRow"><label for="pulseCol">Pulse colour</label><label class="cbox"><input id="pulseCol" type="color" value="#ff8000"><span>Lights up with the music</span></label></div>
@@ -166,8 +168,7 @@ footer { border-top: 1px solid #241b14; margin-top: 16px; padding-top: 10px; fon
       <div class="span-info" id="driverInfo">0% = bar movement · 100% = bar height</div>
       <div class="row" id="shakeRow"><label for="shake">Camera shake</label><input id="shake" type="range" min="0" max="200" step="1" value="32" title="Random camera shake from the pulse &amp; driver; zooms in just enough that the frame never leaves the simulation"><output id="shakeOut"></output></div>
       <div class="colors" id="bgColorsRow"><span class="clabel" id="bgLabel">Colours</span><label class="cbox" id="bg1Box"><input id="bg1" type="color" value="#ff8000"><span id="bg1Lab">Top</span></label><label class="cbox" id="bg2Box"><input id="bg2" type="color" value="#ff8000"><span>Bottom</span></label></div>
-      <div class="row"><label for="gap">Gap</label><input id="gap" type="range" min="0" max="60" step="1" value="0"><output id="gapOut"></output></div>
-      <div class="row"><label for="radius">Rounding</label><input id="radius" type="range" min="0" max="50" step="1" value="0"><output id="radiusOut"></output></div>
+      <div class="row" id="radiusRow"><label for="radius">Rounding</label><input id="radius" type="range" min="0" max="50" step="1" value="0"><output id="radiusOut"></output></div>
       <div class="row"><label for="glow">Glow</label><input id="glow" type="range" min="0" max="40" step="1" value="0"><output id="glowOut"></output></div>
     </div>
 
@@ -175,6 +176,7 @@ footer { border-top: 1px solid #241b14; margin-top: 16px; padding-top: 10px; fon
       <h2>Water</h2>
       <div class="row two"><label for="waterOn">Water physics</label><label class="chkbox"><input id="waterOn" type="checkbox" checked><span id="waterOnOut">On</span></label></div>
       <div id="waterOpts">
+        <div class="row two"><label for="waterPhys">Physics</label><select id="waterPhys"><option value="slope" selected>Slope</option><option value="bars">Bars (legacy)</option></select></div>
         <div class="row"><label for="endHold">End silence</label><input id="endHold" type="range" min="-60" max="60" step="0.1" value="0" title="Extra silence at the end (negative trims trailing silence). Auto-set when a song is imported."><output id="endHoldOut"></output></div>
         <div class="row"><label for="waterSpeed">Speed</label><input id="waterSpeed" type="range" min="0.25" max="2.5" step="0.05" value="1.25" title="Water simulation speed — faster launches and falls, same trajectories"><output id="waterSpeedOut"></output></div>
         <div class="row"><label for="waterGrav">Gravity</label><input id="waterGrav" type="range" min="0" max="200" step="5" value="100" title="Gravity multiplier — 0% = zero gravity"><output id="waterGravOut"></output></div>
@@ -234,6 +236,7 @@ let SR = 44100
 let FPS = 60
 let END_MIN = -60, END_MAX = 60, AUTO_MAX_FRAMES = 1800
 let SHAKE_AMP = 0.03
+let SLOPE_BAR_PUSH = 0.65
 let NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
 
 function midiFreq(m) { return 440*Math.pow(2, (m-69)/12) }
@@ -567,6 +570,8 @@ function createLiveWaterEngine() {
   let speed = S.waterSpeed != null ? Math.max(0.1, Math.min(4, S.waterSpeed)) : 1
   let grav = Math.max(0, S.waterGrav/100)
   let sideGain = S.waterSide != null ? Math.max(0, S.waterSide/100) : 1
+  let slopeMode = S.waterPhys != 'bars'
+  let comb = Math.max(0, Math.min(1, S.combine/100))
   let nSub = speed > 1 ? Math.ceil(speed-1e-9) : 1
   let r = speed/nSub, r2 = r*r
   let ds = plotW/cols, h = 2.4*ds, dt = 1/60, dtS = dt*r
@@ -582,13 +587,14 @@ function createLiveWaterEngine() {
   let dxA = new Float32Array(N), dyA = new Float32Array(N)
   let rho = new Float32Array(N), rhoN = new Float32Array(N)
   let newTops = new Float32Array(B), prevTops = new Float32Array(B), curTops = new Float32Array(B), barPrevTops = new Float32Array(B), initTops = new Float32Array(B)
-  let slot = plotW/B, gapPx = slot*((S.gap || 0)/100)
+  let curCp1 = new Float32Array(B-1), curCp2 = new Float32Array(B-1), prevCp1 = new Float32Array(B-1), prevCp2 = new Float32Array(B-1)
+  let smCurTops = new Float32Array(B), smPrevTops = new Float32Array(B), initSmTops = new Float32Array(B)
+  let slot = plotW/B
   let terrainTop = px => {
+    if (slopeMode) return slopeYAt(px-padX, initSmTops, curCp1, curCp2, B, slot)
     let bi = Math.floor((px-padX)/slot)
     bi = bi < 0 ? 0 : bi >= B ? B-1 : bi
-    let local = px-padX-bi*slot
-    if (gapPx > 0 && (local < gapPx/2 || local > slot-gapPx/2)) return botPx
-    return initTops[bi]
+    return initSmTops[bi]
   }
   let seed = 123456789
   let rnd = () => { seed = (seed*1664525+1013904223) >>> 0; return seed/4294967296 }
@@ -596,6 +602,11 @@ function createLiveWaterEngine() {
     let vv = (live.bars[b]-0.012)/0.988
     initTops[b] = botPx-(vv > 0 ? Math.pow(vv, S.curve || 1)*plotH : 0)
   }
+  slopeBuild(initTops, B, comb, initSmTops, curCp1, curCp2)
+  prevCp1.set(curCp1)
+  prevCp2.set(curCp2)
+  smCurTops.set(initSmTops)
+  smPrevTops.set(initSmTops)
   for (let c = 0; c < cols; c++) {
     let xc = padX+(c+0.5)*ds
     let yb = terrainTop(xc)-0.52*ds
@@ -680,32 +691,52 @@ function createLiveWaterEngine() {
       else if (x[i] > SW-padX-wallPad) x[i] = SW-padX-wallPad
       if (y[i] < topWall) y[i] = topWall
       else if (y[i] > botPx-inset) y[i] = botPx-inset
+      if (slopeMode) {
+        let f = slopeYAt(x[i]-padX, smCurTops, curCp1, curCp2, B, slot)
+        let delta = y[i]-(f-inset)
+        if (delta > 0) {
+          let s = slopeDAt(x[i]-padX, smCurTops, curCp1, curCp2, B, slot)
+          let fPrev = slopeYAt(x[i]-padX, smPrevTops, prevCp1, prevCp2, B, slot)
+          let rise = fPrev-f
+          let extra = rise > 0 ? rise*pf*sideGain : 0
+          let den = 1+s*s
+          x[i] += s*(delta+extra)/den
+          y[i] -= (delta+extra)/den
+          if (x[i] < padX+wallPad) x[i] = padX+wallPad
+          else if (x[i] > SW-padX-wallPad) x[i] = SW-padX-wallPad
+          let f2 = slopeYAt(x[i]-padX, smCurTops, curCp1, curCp2, B, slot)
+          if (y[i] > f2-inset) y[i] = f2-inset
+          let kb = Math.floor((x[i]-padX)/slot)
+          kb = kb < 0 ? 0 : kb >= B ? B-1 : kb
+          let br = barPrevTops[kb]-curTops[kb]
+          if (br > 0) {
+            y[i] -= br*pf*SLOPE_BAR_PUSH
+            if (y[i] < topWall) y[i] = topWall
+          }
+        }
+        continue
+      }
       let bi = Math.floor((x[i]-padX)/slot)
       if (bi < 0 || bi >= B) continue
-      let local = x[i]-padX-bi*slot
-      if (gapPx > 0 && (local < gapPx/2 || local > slot-gapPx/2)) continue
-      let topC = curTops[bi]
+      let topC = smCurTops[bi]
       if (y[i] > topC-inset) {
-        let barX0 = padX+bi*slot+gapPx/2, barX1 = padX+(bi+1)*slot-gapPx/2
+        let barX0 = padX+bi*slot, barX1 = padX+(bi+1)*slot
         if (ox[i] < barX0 || ox[i] > barX1) {
           x[i] = ox[i] < barX0 ? barX0-inset : barX1+inset
         } else {
-          let rise = barPrevTops[bi]-topC
+          let rise = smPrevTops[bi]-topC
           if (rise > 0) {
             y[i] = Math.min(y[i], topC-inset-rise*pf)
             if (sideGain > 0) {
-              let rl = bi > 0 ? barPrevTops[bi-1]-curTops[bi-1] : 0
-              let rr = bi < B-1 ? barPrevTops[bi+1]-curTops[bi+1] : 0
+              let rl = bi > 0 ? smPrevTops[bi-1]-smCurTops[bi-1] : 0
+              let rr = bi < B-1 ? smPrevTops[bi+1]-smCurTops[bi+1] : 0
               let lat = rr-rl
               if (lat != 0) {
                 let nx = x[i]+lat*sideGain*(1+pf)
                 if (nx < padX+wallPad) nx = padX+wallPad
                 else if (nx > SW-padX-wallPad) nx = SW-padX-wallPad
                 let nbi = Math.floor((nx-padX)/slot)
-                if (nbi >= 0 && nbi < B && nbi != bi && y[i] > curTops[nbi]-inset) {
-                  let nlocal = nx-padX-nbi*slot
-                  if (gapPx <= 0 || (nlocal >= gapPx/2 && nlocal <= slot-gapPx/2)) nx = nbi > bi ? padX+(bi+1)*slot-gapPx/2-inset : padX+bi*slot+gapPx/2+inset
-                }
+                if (nbi >= 0 && nbi < B && nbi != bi && y[i] > smCurTops[nbi]-inset) nx = nbi > bi ? padX+(bi+1)*slot-inset : padX+bi*slot+inset
                 x[i] = nx
               }
             }
@@ -733,6 +764,8 @@ function createLiveWaterEngine() {
   prevTops.set(initTops)
   curTops.set(initTops)
   barPrevTops.set(initTops)
+  slopeBuild(curTops, B, comb, smCurTops, curCp1, curCp2)
+  slopeBuild(barPrevTops, B, comb, smPrevTops, prevCp1, prevCp2)
   for (let w = 0; w < Math.ceil(30/r); w++) runStep()
   let water = {xs: new Uint16Array(2*N), ys: new Uint16Array(2*N), n: N, frames: 2, cols, rows}
   let writePos = shift => {
@@ -758,7 +791,6 @@ function createLiveWaterEngine() {
       let vv = (live.bars[b]-0.012)/0.988
       newTops[b] = botPx-(vv > 0 ? Math.pow(vv, S.curve || 1)*plotH : 0)
     }
-    gapPx = slot*((S.gap || 0)/100)
     for (let sb = 1; sb <= nSub; sb++) {
       let f1 = sb/nSub, f0 = (sb-1)/nSub
       for (let b = 0; b < B; b++) {
@@ -766,6 +798,8 @@ function createLiveWaterEngine() {
         curTops[b] = prevTops[b]+d*f1
         barPrevTops[b] = prevTops[b]+d*f0
       }
+      slopeBuild(curTops, B, comb, smCurTops, curCp1, curCp2)
+      slopeBuild(barPrevTops, B, comb, smPrevTops, prevCp1, prevCp2)
       runStep()
     }
     prevTops.set(newTops)
@@ -926,6 +960,61 @@ function waterLattice(ds, h) {
   return rho
 }
 
+let SLOPE_SIGMA = 4
+function slopeControls(tops, B, c, cp1, cp2) {
+  let m = new Float32Array(B)
+  if (c > 0) {
+    let d = new Float32Array(B > 1 ? B-1 : 0)
+    for (let i = 0; i < B-1; i++) d[i] = tops[i+1]-tops[i]
+    for (let i = 1; i < B-1; i++) {
+      let a = d[i-1], b = d[i]
+      if (a*b > 0) m[i] = c*2*a*b/(a+b)
+    }
+  }
+  for (let i = 0; i < B-1; i++) {
+    cp1[i] = tops[i]+m[i]/3
+    cp2[i] = tops[i+1]-m[i+1]/3
+  }
+}
+
+function slopeBuild(raw, B, c, tops, cp1, cp2) {
+  if (c <= 0) {
+    tops.set(raw)
+  } else {
+    let sig = c*SLOPE_SIGMA
+    let rad = Math.ceil(sig*3)
+    let w = new Float32Array(rad+1), sum = 0
+    for (let d = 0; d <= rad; d++) {
+      w[d] = Math.exp(-d*d/(2*sig*sig))
+      sum += d == 0 ? w[d] : 2*w[d]
+    }
+    for (let i = 0; i < B; i++) {
+      let s = w[0]*raw[i]
+      for (let d = 1; d <= rad; d++) {
+        let j0 = i-d < 0 ? 0 : i-d, j1 = i+d >= B ? B-1 : i+d
+        s += w[d]*(raw[j0]+raw[j1])
+      }
+      tops[i] = s/sum
+    }
+  }
+  if (B > 1) slopeControls(tops, B, c, cp1, cp2)
+}
+
+function slopeYAt(x, tops, cp1, cp2, B, slot) {
+  let fx = x/slot-0.5
+  if (fx <= 0) return tops[0]
+  if (fx >= B-1) return tops[B-1]
+  let i = Math.floor(fx), t = fx-i, u = 1-t
+  return u*u*u*tops[i]+3*u*u*t*cp1[i]+3*u*t*t*cp2[i]+t*t*t*tops[i+1]
+}
+
+function slopeDAt(x, tops, cp1, cp2, B, slot) {
+  let fx = x/slot-0.5
+  if (fx <= 0 || fx >= B-1) return 0
+  let i = Math.floor(fx), t = fx-i, u = 1-t
+  return (3*u*u*(cp1[i]-tops[i])+6*u*t*(cp2[i]-cp1[i])+3*t*t*(tops[i+1]-cp2[i]))/slot
+}
+
 async function simulateWater(mat, B, nFrames, opt, progress, cancelled) {
   if (!nFrames) return {xs: new Uint16Array(0), ys: new Uint16Array(0), n: 0, frames: 0}
   let SW = 1920, SH = 1080, padX = 0
@@ -934,7 +1023,8 @@ async function simulateWater(mat, B, nFrames, opt, progress, cancelled) {
   let cols = Math.max(16, Math.min(160, Math.round(opt.cols || 64))), rows = Math.max(2, Math.min(32, Math.round(opt.rows || 6)))
   let push = opt.push != null ? opt.push : 1
   let curve = opt.curve != null ? opt.curve : 1
-  let gap = (opt.gap || 0)/100
+  let slopeMode = opt.phys != 'bars'
+  let comb = Math.max(0, Math.min(1, opt.combine != null ? opt.combine : 0))
   let speed = opt.speed != null ? Math.max(0.1, Math.min(4, opt.speed)) : 1
   let grav = opt.grav != null ? Math.max(0, opt.grav) : 1
   let sideGain = opt.side != null ? Math.max(0, opt.side) : 1
@@ -948,11 +1038,13 @@ async function simulateWater(mat, B, nFrames, opt, progress, cancelled) {
   if (pf < 0) pf = 0
   let rho0 = waterLattice(ds, h)*restF
   let curTops = new Float32Array(B), barPrevTops = new Float32Array(B)
+  let curCp1 = new Float32Array(B-1), curCp2 = new Float32Array(B-1), prevCp1 = new Float32Array(B-1), prevCp2 = new Float32Array(B-1)
+  let smCurTops = new Float32Array(B), smPrevTops = new Float32Array(B), initSmTops = new Float32Array(B)
   let x = new Float32Array(N), y = new Float32Array(N), vx = new Float32Array(N), vy = new Float32Array(N)
   let ox = new Float32Array(N), oy = new Float32Array(N)
   let dxA = new Float32Array(N), dyA = new Float32Array(N)
   let rho = new Float32Array(N), rhoN = new Float32Array(N)
-  let slot = plotW/B, gapPx = slot*gap
+  let slot = plotW/B
   let tops = new Float32Array(B), prevTops = new Float32Array(B), initTops = new Float32Array(B)
   let computeTops = (k, arr) => {
     let base = k*B
@@ -962,12 +1054,16 @@ async function simulateWater(mat, B, nFrames, opt, progress, cancelled) {
     }
   }
   computeTops(0, initTops)
+  slopeBuild(initTops, B, comb, initSmTops, curCp1, curCp2)
+  prevCp1.set(curCp1)
+  prevCp2.set(curCp2)
+  smCurTops.set(initSmTops)
+  smPrevTops.set(initSmTops)
   let terrainTop = px => {
+    if (slopeMode) return slopeYAt(px-padX, initSmTops, curCp1, curCp2, B, slot)
     let bi = Math.floor((px-padX)/slot)
     bi = bi < 0 ? 0 : bi >= B ? B-1 : bi
-    let local = px-padX-bi*slot
-    if (gapPx > 0 && (local < gapPx/2 || local > slot-gapPx/2)) return botPx
-    return initTops[bi]
+    return initSmTops[bi]
   }
   let seed = 123456789
   let rnd = () => { seed = (seed*1664525+1013904223) >>> 0; return seed/4294967296 }
@@ -1055,32 +1151,52 @@ async function simulateWater(mat, B, nFrames, opt, progress, cancelled) {
       else if (x[i] > SW-padX-wallPad) x[i] = SW-padX-wallPad
       if (y[i] < topWall) y[i] = topWall
       else if (y[i] > botPx-inset) y[i] = botPx-inset
+      if (slopeMode) {
+        let f = slopeYAt(x[i]-padX, smCurTops, curCp1, curCp2, B, slot)
+        let delta = y[i]-(f-inset)
+        if (delta > 0) {
+          let s = slopeDAt(x[i]-padX, smCurTops, curCp1, curCp2, B, slot)
+          let fPrev = slopeYAt(x[i]-padX, smPrevTops, prevCp1, prevCp2, B, slot)
+          let rise = fPrev-f
+          let extra = rise > 0 ? rise*pf*sideGain : 0
+          let den = 1+s*s
+          x[i] += s*(delta+extra)/den
+          y[i] -= (delta+extra)/den
+          if (x[i] < padX+wallPad) x[i] = padX+wallPad
+          else if (x[i] > SW-padX-wallPad) x[i] = SW-padX-wallPad
+          let f2 = slopeYAt(x[i]-padX, smCurTops, curCp1, curCp2, B, slot)
+          if (y[i] > f2-inset) y[i] = f2-inset
+          let kb = Math.floor((x[i]-padX)/slot)
+          kb = kb < 0 ? 0 : kb >= B ? B-1 : kb
+          let br = barPrevTops[kb]-curTops[kb]
+          if (br > 0) {
+            y[i] -= br*pf*SLOPE_BAR_PUSH
+            if (y[i] < topWall) y[i] = topWall
+          }
+        }
+        continue
+      }
       let bi = Math.floor((x[i]-padX)/slot)
       if (bi < 0 || bi >= B) continue
-      let local = x[i]-padX-bi*slot
-      if (gapPx > 0 && (local < gapPx/2 || local > slot-gapPx/2)) continue
-      let topC = curTops[bi]
+      let topC = smCurTops[bi]
       if (y[i] > topC-inset) {
-        let barX0 = padX+bi*slot+gapPx/2, barX1 = padX+(bi+1)*slot-gapPx/2
+        let barX0 = padX+bi*slot, barX1 = padX+(bi+1)*slot
         if (ox[i] < barX0 || ox[i] > barX1) {
           x[i] = ox[i] < barX0 ? barX0-inset : barX1+inset
         } else {
-          let rise = barPrevTops[bi]-topC
+          let rise = smPrevTops[bi]-topC
           if (rise > 0) {
             y[i] = Math.min(y[i], topC-inset-rise*pf)
             if (sideGain > 0) {
-              let rl = bi > 0 ? barPrevTops[bi-1]-curTops[bi-1] : 0
-              let rr = bi < B-1 ? barPrevTops[bi+1]-curTops[bi+1] : 0
+              let rl = bi > 0 ? smPrevTops[bi-1]-smCurTops[bi-1] : 0
+              let rr = bi < B-1 ? smPrevTops[bi+1]-smCurTops[bi+1] : 0
               let lat = rr-rl
               if (lat != 0) {
                 let nx = x[i]+lat*sideGain*(1+pf)
                 if (nx < padX+wallPad) nx = padX+wallPad
                 else if (nx > SW-padX-wallPad) nx = SW-padX-wallPad
                 let nbi = Math.floor((nx-padX)/slot)
-                if (nbi >= 0 && nbi < B && nbi != bi && y[i] > curTops[nbi]-inset) {
-                  let nlocal = nx-padX-nbi*slot
-                  if (gapPx <= 0 || (nlocal >= gapPx/2 && nlocal <= slot-gapPx/2)) nx = nbi > bi ? padX+(bi+1)*slot-gapPx/2-inset : padX+bi*slot+gapPx/2+inset
-                }
+                if (nbi >= 0 && nbi < B && nbi != bi && y[i] > smCurTops[nbi]-inset) nx = nbi > bi ? padX+(bi+1)*slot-inset : padX+bi*slot+inset
                 x[i] = nx
               }
             }
@@ -1114,6 +1230,8 @@ async function simulateWater(mat, B, nFrames, opt, progress, cancelled) {
   curTops.set(tops)
   barPrevTops.set(tops)
   prevTops.set(tops)
+  curTops.set(initTops)
+  barPrevTops.set(initTops)
   for (let w = 0; w < Math.ceil(30/r); w++) step(null, null, 0)
   let xs = new Uint16Array(nFrames*N), ys = new Uint16Array(nFrames*N)
   computeTops(0, prevTops)
@@ -1157,6 +1275,8 @@ async function simulateWater(mat, B, nFrames, opt, progress, cancelled) {
         curTops[b] = prevTops[b]+d*f1
         barPrevTops[b] = prevTops[b]+d*f0
       }
+      slopeBuild(curTops, B, comb, smCurTops, curCp1, curCp2)
+      slopeBuild(barPrevTops, B, comb, smPrevTops, prevCp1, prevCp2)
       step(sb == nSub ? xs : null, sb == nSub ? ys : null, k*N)
     }
     prevTops.set(tops)
@@ -1265,17 +1385,42 @@ function drawFrameScene(g, mat, B, k, W, H, o) {
     g.shadowColor = o.barMode == 'solid' ? o.bar1 : mixHex(o.bar1, o.bar2, 0.5)
     g.shadowBlur = glowPx
   }
-  let slot = plotW/B, gapPx = slot*(o.gap || 0), bw = slot-gapPx
+  let slot = plotW/B, bw = slot
   let base = mat ? k*B : 0
+  let raw = new Float32Array(B), tops = new Float32Array(B), cp1 = new Float32Array(B > 1 ? B-1 : 0), cp2 = new Float32Array(B > 1 ? B-1 : 0)
   for (let i = 0; i < B; i++) {
     let v = mat ? (mat[base+i]-0.012)/0.988 : 0
-    if (!(v > 0)) continue
-    let h = Math.pow(v, o.curve || 1)*plotH
-    if (h < 0.5) continue
-    let x = padX+i*slot+gapPx/2
-    let r = Math.min(bw*(o.radius || 0), bw/2, h)
-    barPath(g, x, botPx-h, bw, h, r)
+    let h = v > 0 ? Math.pow(v, o.curve || 1)*plotH : 0
+    raw[i] = botPx-h
+  }
+  slopeBuild(raw, B, o.combine != null ? o.combine : 0, tops, cp1, cp2)
+  if (o.shape == 'slope') {
+    let x0 = padX+slot*0.5, sub = Math.max(6, Math.min(16, Math.ceil(slot/2.5)))
+    g.beginPath()
+    g.moveTo(x0, tops[0])
+    for (let i = 0; i < B-1; i++) {
+      let xa = x0+i*slot, p0 = tops[i], p1 = cp1[i], p2 = cp2[i], p3 = tops[i+1]
+      for (let s = 1; s <= sub; s++) {
+        let t = s/sub, u = 1-t
+        let y = u*u*u*p0+3*u*u*t*p1+3*u*t*t*p2+t*t*t*p3
+        g.lineTo(xa+slot*t, y)
+      }
+    }
+    g.lineTo(padX+plotW, tops[B-1])
+    g.lineTo(padX+plotW, botPx)
+    g.lineTo(padX, botPx)
+    g.lineTo(padX, tops[0])
+    g.closePath()
     g.fill()
+  } else {
+    for (let i = 0; i < B; i++) {
+      let h = botPx-tops[i]
+      if (h < 0.5) continue
+      let x = padX+i*slot
+      let r = Math.min(bw*(o.radius || 0), bw/2, h)
+      barPath(g, x, botPx-h, bw, h, r)
+      g.fill()
+    }
   }
   g.restore()
 }
@@ -1297,20 +1442,25 @@ void main() {
 let WATER_TERRAIN = `uniform float uH;
 uniform float uPadX;
 uniform float uSlot;
-uniform float uGapHalf;
 uniform float uBotPx;
 uniform float uBars;
+uniform float uShape;
+uniform float uTerrW;
 uniform sampler2D uTerrain;
 float terrainTop(float x) {
+  if (uShape > 0.5) {
+    float u = clamp((x-uPadX)/(uSlot*uBars), 0.0, 1.0);
+    float tx = (u*(uTerrW-1.0)+0.5)/uTerrW;
+    vec2 tv = texture2D(uTerrain, vec2(tx, 0.5)).rg;
+    return (tv.r*65280.0+tv.g*255.0)/65535.0*uH;
+  }
   float fx = (x-uPadX)/uSlot;
   float cell = floor(fx);
-  float lf = fx-cell;
   float c01 = clamp(cell, 0.0, uBars-1.0);
   vec2 tv = texture2D(uTerrain, vec2((c01+0.5)/uBars, 0.5)).rg;
   float top = (tv.r*65280.0+tv.g*255.0)/65535.0*uH;
-  float inBar = step(uGapHalf, lf)*step(lf, 1.0-uGapHalf);
   float inRange = step(0.0, cell)*step(cell, uBars-1.0);
-  return mix(uBotPx, top, inBar*inRange);
+  return mix(uBotPx, top, inRange);
 }`
 let WATER_FS1 = `precision highp float;
 varying vec2 vLocal;
@@ -1425,8 +1575,8 @@ function createWaterGL(W, H) {
   return {cv, gl, W, H, p1, p2, vbo, quad, tex, fbo, terr, vdata: null, vcap: 0, texData: null, tcap: 0,
     a1Pos: gl.getAttribLocation(p1, 'aPos'), a1Local: gl.getAttribLocation(p1, 'aLocal'), a1Drop: gl.getAttribLocation(p1, 'aDrop'), a1Center: gl.getAttribLocation(p1, 'aCenter'),
     a2Quad: gl.getAttribLocation(p2, 'aQuad'),
-    u1: {step: g1('uStep'), h: g1('uH'), padX: g1('uPadX'), slot: g1('uSlot'), gapHalf: g1('uGapHalf'), botPx: g1('uBotPx'), bars: g1('uBars'), terrain: g1('uTerrain')},
-    u2: {field: g2('uField'), color: g2('uColor'), alpha: g2('uAlpha'), texel: g2('uTexel'), th: g2('uTh'), soft: g2('uSoft'), w: g2('uW'), h: g2('uH'), padX: g2('uPadX'), slot: g2('uSlot'), gapHalf: g2('uGapHalf'), botPx: g2('uBotPx'), bars: g2('uBars'), terrain: g2('uTerrain')}}
+    u1: {step: g1('uStep'), h: g1('uH'), padX: g1('uPadX'), slot: g1('uSlot'), botPx: g1('uBotPx'), bars: g1('uBars'), shape: g1('uShape'), terrW: g1('uTerrW'), terrain: g1('uTerrain')},
+    u2: {field: g2('uField'), color: g2('uColor'), alpha: g2('uAlpha'), texel: g2('uTexel'), th: g2('uTh'), soft: g2('uSoft'), w: g2('uW'), h: g2('uH'), padX: g2('uPadX'), slot: g2('uSlot'), botPx: g2('uBotPx'), bars: g2('uBars'), shape: g2('uShape'), terrW: g2('uTerrW'), terrain: g2('uTerrain')}}
 }
 
 function drawWaterGL(g, w, wd, kk, W, H, o, mat, B) {
@@ -1466,25 +1616,46 @@ function drawWaterGL(g, w, wd, kk, W, H, o, mat, B) {
   }
   let padX = 0, barZoneH = W/3, zoneTop = H-barZoneH
   let botPx = H, plotH = barZoneH
-  let slot = W/B, gapHalf = (o.gap || 0)*0.5
-  if (w.tcap < B*4) {
-    w.texData = new Uint8Array(B*4)
-    w.tcap = B*4
+  let slot = W/B
+  let slopeMode = o.shape == 'slope'
+  let terrW = slopeMode ? 256 : B
+  if (w.tcap < terrW*4) {
+    w.texData = new Uint8Array(terrW*4)
+    w.tcap = terrW*4
   }
   let td = w.texData
+  let raw = new Float32Array(B), tops = new Float32Array(B), cp1 = new Float32Array(B > 1 ? B-1 : 0), cp2 = new Float32Array(B > 1 ? B-1 : 0)
   for (let b = 0; b < B; b++) {
     let vv = mat ? (mat[kk*B+b]-0.012)/0.988 : 0
     let bh = vv > 0 ? Math.pow(vv, o.curve || 1)*plotH : 0
-    let top = Math.max(0, Math.min(H, botPx-bh))
-    let v16 = Math.max(0, Math.min(65535, Math.round(top/H*65535)))
-    td[b*4] = v16 >> 8
-    td[b*4+1] = v16 & 255
-    td[b*4+2] = 0
-    td[b*4+3] = 255
+    raw[b] = botPx-bh
+  }
+  slopeBuild(raw, B, o.combine != null ? o.combine : 0, tops, cp1, cp2)
+  if (slopeMode) {
+    for (let j = 0; j < terrW; j++) {
+      let xx = j/(terrW-1)*W
+      let top = Math.max(0, Math.min(H, slopeYAt(xx, tops, cp1, cp2, B, slot)))
+      let v16 = Math.max(0, Math.min(65535, Math.round(top/H*65535)))
+      td[j*4] = v16 >> 8
+      td[j*4+1] = v16 & 255
+      td[j*4+2] = 0
+      td[j*4+3] = 255
+    }
+  } else {
+    for (let b = 0; b < B; b++) {
+      let top = Math.max(0, Math.min(H, tops[b]))
+      let v16 = Math.max(0, Math.min(65535, Math.round(top/H*65535)))
+      td[b*4] = v16 >> 8
+      td[b*4+1] = v16 & 255
+      td[b*4+2] = 0
+      td[b*4+3] = 255
+    }
   }
   gl.activeTexture(gl.TEXTURE1)
   gl.bindTexture(gl.TEXTURE_2D, w.terr)
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, B, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, td)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, slopeMode ? gl.LINEAR : gl.NEAREST)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, slopeMode ? gl.LINEAR : gl.NEAREST)
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, terrW, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, td.subarray(0, terrW*4))
   gl.bindFramebuffer(gl.FRAMEBUFFER, w.fbo)
   gl.viewport(0, 0, W, H)
   gl.clearColor(0, 0, 0, 0)
@@ -1496,9 +1667,10 @@ function drawWaterGL(g, w, wd, kk, W, H, o, mat, B) {
   gl.uniform1f(w.u1.h, H)
   gl.uniform1f(w.u1.padX, padX)
   gl.uniform1f(w.u1.slot, slot)
-  gl.uniform1f(w.u1.gapHalf, gapHalf)
   gl.uniform1f(w.u1.botPx, botPx)
   gl.uniform1f(w.u1.bars, B)
+  gl.uniform1f(w.u1.shape, slopeMode ? 1 : 0)
+  gl.uniform1f(w.u1.terrW, terrW)
   gl.uniform1i(w.u1.terrain, 1)
   gl.bindBuffer(gl.ARRAY_BUFFER, w.vbo)
   gl.bufferData(gl.ARRAY_BUFFER, vd.subarray(0, need), gl.DYNAMIC_DRAW)
@@ -1540,9 +1712,10 @@ function drawWaterGL(g, w, wd, kk, W, H, o, mat, B) {
   gl.uniform1f(w.u2.h, H)
   gl.uniform1f(w.u2.padX, padX)
   gl.uniform1f(w.u2.slot, slot)
-  gl.uniform1f(w.u2.gapHalf, gapHalf)
   gl.uniform1f(w.u2.botPx, botPx)
   gl.uniform1f(w.u2.bars, B)
+  gl.uniform1f(w.u2.shape, slopeMode ? 1 : 0)
+  gl.uniform1f(w.u2.terrW, terrW)
   gl.drawArrays(gl.TRIANGLES, 0, 6)
   gl.disableVertexAttribArray(w.a2Quad)
   g.drawImage(w.cv, 0, 0)
@@ -1593,10 +1766,10 @@ let S = {
   attack: 6, release: 60, level: 100, iso: 35, gate: 60, amb: 32, curve: 0.85,
   floorPct: 4, topPct: 99.9,
   res: '1920x1080',
-  barMode: 'vgrad', bar1: '#ff8000', bar2: '#ff8000',
+  shape: 'bars', combine: 24, barMode: 'solid', bar1: '#ff8000', bar2: '#ff8000',
   bgMode: 'pulse', pulseCol: '#ff8000', pulseGain: 100, pulseMin: 32, pulseMax: 64, pulseMix: 50, shake: 32, bg1: '#ff8000', bg2: '#ff8000',
-  gap: 0, radius: 0, glow: 0,
-  water: true, waterCols: 96, waterRows: 10, waterPush: 0.7, waterOpacity: 64, waterColor: '#ff8000',
+  radius: 0, glow: 0,
+  water: true, waterPhys: 'slope', waterCols: 96, waterRows: 10, waterPush: 0.7, waterOpacity: 64, waterColor: '#ff8000',
   waterSpeed: 1.25, waterGrav: 100, waterSide: 100, endHold: 0,
   enc: 'h264', mp4q: 'high', ffCodec: 'h264', ffPreset: 'slow', ffCrf: 16, ffChroma: '420',
   vol: 60
@@ -1664,8 +1837,8 @@ function refreshLabels() {
   setText('gateOut', `${S.gate} dB`)
   setText('ambOut', `${S.amb}%`)
   setText('curveOut', S.curve.toFixed(2))
-  setText('gapOut', `${S.gap}%`)
   setText('radiusOut', `${S.radius}%`)
+  setText('combineOut', `${S.combine}%`)
   setText('glowOut', S.glow == 0 ? 'off' : `${S.glow} px`)
   setText('floorOut', `${S.floorPct}%`)
   setText('topOut', `${S.topPct}%`)
@@ -1731,6 +1904,9 @@ async function detectHelper() {
 }
 
 function refreshLook() {
+  let slope = S.shape == 'slope'
+  byId('combineRow').style.display = ''
+  byId('radiusRow').style.display = slope ? 'none' : ''
   byId('bar2Box').classList.toggle('offctl', S.barMode == 'solid')
   setText('bar1Lab', S.barMode == 'solid' ? 'Colour' : S.barMode == 'vgrad' ? 'Bottom' : 'Bass')
   setText('bar2Lab', S.barMode == 'vgrad' ? 'Top' : 'Treble')
@@ -1773,7 +1949,7 @@ function applyRes() {
 }
 
 function lookOpts() {
-  return {bgMode: S.bgMode, pulse: S.bgMode == 'pulse' ? pulse : null, shakePulse: pulse, shake: S.shake/100, shakeSeed: frameIdx, pulseCol: S.pulseCol, pulseGain: S.pulseGain/100, pulseMin: S.pulseMin/100, pulseMax: S.pulseMax/100, bg1: S.bg1, bg2: S.bg2, barMode: S.barMode, bar1: S.bar1, bar2: S.bar2, gap: S.gap/100, radius: S.radius/100, glow: S.glow, curve: S.curve, matte: rendering && S.bgMode == 'transparent', water: S.water && water ? water : null, waterColor: S.waterColor, waterOpacity: S.waterOpacity/100}
+  return {bgMode: S.bgMode, pulse: S.bgMode == 'pulse' ? pulse : null, shakePulse: pulse, shake: S.shake/100, shakeSeed: frameIdx, pulseCol: S.pulseCol, pulseGain: S.pulseGain/100, pulseMin: S.pulseMin/100, pulseMax: S.pulseMax/100, bg1: S.bg1, bg2: S.bg2, shape: S.shape, combine: S.combine/100, barMode: S.barMode, bar1: S.bar1, bar2: S.bar2, radius: S.radius/100, glow: S.glow, curve: S.curve, matte: rendering && S.bgMode == 'transparent', water: S.water && water ? water : null, waterColor: S.waterColor, waterOpacity: S.waterOpacity/100}
 }
 
 function drawNow() {
@@ -1899,7 +2075,7 @@ async function autoHoldProbe(id, tAna, tProc) {
   setStatus('Auto-settling water…')
   setProgress(0.02)
   let t0 = performance.now()
-  let probe = await simulateWater(extMat, B, extF, {curve: S.curve, gap: S.gap, cols: S.waterCols, rows: S.waterRows, push: S.waterPush, speed: S.waterSpeed, grav: S.waterGrav/100, side: S.waterSide/100, rest: {from: lastAct+1, hold: Math.round(FPS/2), margin: 15}},
+  let probe = await simulateWater(extMat, B, extF, {curve: S.curve, combine: S.combine/100, phys: S.waterPhys, cols: S.waterCols, rows: S.waterRows, push: S.waterPush, speed: S.waterSpeed, grav: S.waterGrav/100, side: S.waterSide/100, rest: {from: lastAct+1, hold: Math.round(FPS/2), margin: 15}},
     p => { if (id == anRunId) setProgress(Math.max(0.02, Math.min(0.99, p))) },
     () => id != anRunId)
   if (id != anRunId) return
@@ -1976,7 +2152,7 @@ async function runWater() {
   updateControls()
   setStatus('Simulating water…')
   let t0 = performance.now()
-  let res = await simulateWater(mat, matB, nFrames, {curve: S.curve, gap: S.gap, cols: S.waterCols, rows: S.waterRows, push: S.waterPush, speed: S.waterSpeed, grav: S.waterGrav/100, side: S.waterSide/100},
+  let res = await simulateWater(mat, matB, nFrames, {curve: S.curve, combine: S.combine/100, phys: S.waterPhys, cols: S.waterCols, rows: S.waterRows, push: S.waterPush, speed: S.waterSpeed, grav: S.waterGrav/100, side: S.waterSide/100},
     p => { if (id == waterRunId) setProgress(Math.max(0.01, Math.min(0.99, p))) },
     () => id != waterRunId || rendering)
   if (id != waterRunId) return
@@ -2225,7 +2401,7 @@ function updateControls() {
   byId('openBtn').disabled = lock || liveOn
   byId('mp4Btn').disabled = !ready || analysisBusy || waterBusy || rendering || liveOn
   byId('pngBtn').disabled = ((!ready && !liveOn) || rendering)
-  for (let id of ['bars', 'lowNote', 'q', 'res', 'attack', 'release', 'level', 'iso', 'gate', 'amb', 'curve', 'floorPct', 'topPct', 'pulseGain', 'pulseMin', 'pulseMax', 'pulseMix', 'shake', 'gap', 'waterOn', 'waterCols', 'waterRows', 'waterPush', 'waterOpacity', 'waterColor', 'waterSpeed', 'waterGrav', 'waterSide', 'endHold', 'enc', 'mp4q', 'ffCodec', 'ffPreset', 'ffCrf', 'ffChroma']) byId(id).disabled = lock
+  for (let id of ['bars', 'lowNote', 'q', 'res', 'attack', 'release', 'level', 'iso', 'gate', 'amb', 'curve', 'floorPct', 'topPct', 'pulseGain', 'pulseMin', 'pulseMax', 'pulseMix', 'shake', 'shape', 'combine', 'waterOn', 'waterPhys', 'waterCols', 'waterRows', 'waterPush', 'waterOpacity', 'waterColor', 'waterSpeed', 'waterGrav', 'waterSide', 'endHold', 'enc', 'mp4q', 'ffCodec', 'ffPreset', 'ffCrf', 'ffChroma']) byId(id).disabled = lock
   if (liveOn) byId('endHold').disabled = true
   if (rendering) for (let e of document.querySelectorAll('.panel input, .panel select, .panel button')) e.disabled = true
   setText('micBtn', liveOn ? 'Stop mic' : 'Live mic')
@@ -2285,7 +2461,7 @@ function saveVol() {
 }
 
 function pullNumericValues() {
-  for (let id of ['bars', 'lowNote', 'q', 'attack', 'release', 'level', 'iso', 'gate', 'amb', 'curve', 'floorPct', 'topPct', 'pulseGain', 'pulseMin', 'pulseMax', 'pulseMix', 'shake', 'gap', 'radius', 'glow', 'waterCols', 'waterRows', 'waterPush', 'waterOpacity', 'waterSpeed', 'waterGrav', 'waterSide', 'endHold', 'ffCrf']) S[id] = parseFloat(byId(id).value)
+  for (let id of ['bars', 'lowNote', 'q', 'attack', 'release', 'level', 'iso', 'gate', 'amb', 'curve', 'floorPct', 'topPct', 'pulseGain', 'pulseMin', 'pulseMax', 'pulseMix', 'shake', 'combine', 'radius', 'glow', 'waterCols', 'waterRows', 'waterPush', 'waterOpacity', 'waterSpeed', 'waterGrav', 'waterSide', 'endHold', 'ffCrf']) S[id] = parseFloat(byId(id).value)
 }
 
 function exportSettings() {
@@ -2303,6 +2479,8 @@ function applyImportedSettings(data) {
     let v = data[k]
     if (typeof v == typeof DEFAULTS[k] && (typeof v != 'number' || isFinite(v))) S[k] = v
   }
+  if (!['bars', 'slope'].includes(S.shape)) S.shape = DEFAULTS.shape
+  if (!['slope', 'bars'].includes(S.waterPhys)) S.waterPhys = DEFAULTS.waterPhys
   if (!['hgrad', 'vgrad', 'solid'].includes(S.barMode)) S.barMode = DEFAULTS.barMode
   if (!['pulse', 'solid', 'grad', 'transparent'].includes(S.bgMode)) S.bgMode = DEFAULTS.bgMode
   if (!['high', 'compact'].includes(S.mp4q)) S.mp4q = DEFAULTS.mp4q
@@ -2388,13 +2566,14 @@ function syncUI() {
   byId('gate').value = S.gate
   byId('amb').value = S.amb
   byId('curve').value = S.curve
-  byId('gap').value = S.gap
   byId('radius').value = S.radius
   byId('glow').value = S.glow
   byId('floorPct').value = S.floorPct
   byId('topPct').value = S.topPct
   byId('res').value = S.res
+  byId('shape').value = S.shape
   byId('barMode').value = S.barMode
+  byId('combine').value = S.combine
   byId('bgMode').value = S.bgMode
   byId('pulseCol').value = S.pulseCol
   byId('pulseGain').value = S.pulseGain
@@ -2407,6 +2586,7 @@ function syncUI() {
   byId('bg1').value = S.bg1
   byId('bg2').value = S.bg2
   byId('waterOn').checked = S.water
+  byId('waterPhys').value = S.waterPhys
   byId('waterCols').value = S.waterCols
   byId('waterRows').value = S.waterRows
   byId('waterSpeed').value = S.waterSpeed
@@ -2854,10 +3034,28 @@ function initUI() {
   bindSlow('bars', 'bars')
   bindSlow('lowNote', 'lowNote')
   bindSlow('q', 'q')
-  bindLook('gap', 'gap')
   bindLook('radius', 'radius')
   bindLook('glow', 'glow')
   bindLook('shake', 'shake')
+  bindLook('combine', 'combine')
+  byId('shape').addEventListener('change', () => {
+    S.shape = byId('shape').value
+    refreshLook()
+    refreshLabels()
+    dirty = true
+    drawNow()
+  })
+  byId('combine').addEventListener('change', () => {
+    S.combine = parseFloat(byId('combine').value)
+    refreshLabels()
+    refreshLook()
+    waterSettingsChanged()
+  })
+  byId('waterPhys').addEventListener('change', () => {
+    S.waterPhys = byId('waterPhys').value
+    refreshLabels()
+    waterSettingsChanged()
+  })
   bindColor('bar1', 'bar1')
   bindColor('bar2', 'bar2')
   bindColor('bg1', 'bg1')
@@ -2951,10 +3149,6 @@ function initUI() {
   })
   byId('curve').addEventListener('change', () => {
     S.curve = parseFloat(byId('curve').value)
-    if (!live && S.water) queueWater(0)
-  })
-  byId('gap').addEventListener('change', () => {
-    S.gap = parseFloat(byId('gap').value)
     if (!live && S.water) queueWater(0)
   })
   byId('waterOn').addEventListener('change', () => {
