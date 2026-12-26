@@ -240,6 +240,8 @@ let FPS = 60
 let END_MIN = -60, END_MAX = 60, AUTO_MAX_FRAMES = 1800
 let SHAKE_AMP = 0.03
 let SLOPE_BAR_PUSH = 0.65
+let STICK_BAND = 0.1
+let STICK_ESCAPE = 2
 let NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
 
 function midiFreq(m) { return 440*Math.pow(2, (m-69)/12) }
@@ -582,6 +584,7 @@ function createLiveWaterEngine() {
   let N = cols*rows
   let g = 55*ref*grav, kP = 0.06, kN = 0.26, visc = 0.03*ref/ds, drag = Math.exp(-0.6*dtS), restF = 1.1
   let inset = 0.2*ds, wallPad = 0.35*ds, topWall = 3, maxV = 90*ref, maxD = Math.min(0.35*ref, 0.5*ds)*r2
+  let stickBand = STICK_BAND*ds, stickEsc = STICK_ESCAPE*ref
   let pf = (1+push)*speed-1
   if (pf < 0) pf = 0
   let rho0 = waterLattice(ds, h)*restF
@@ -593,6 +596,7 @@ function createLiveWaterEngine() {
   let newTops = new Float32Array(B), prevTops = new Float32Array(B), curTops = new Float32Array(B), barPrevTops = new Float32Array(B), initTops = new Float32Array(B)
   let curCp1 = new Float32Array(B-1), curCp2 = new Float32Array(B-1), prevCp1 = new Float32Array(B-1), prevCp2 = new Float32Array(B-1)
   let smCurTops = new Float32Array(B), smPrevTops = new Float32Array(B), initSmTops = new Float32Array(B)
+  let contact = new Uint8Array(N)
   let slot = plotW/B
   let terrainTop = px => {
     if (slopeMode) return slopeYAt(px-padX, initSmTops, curCp1, curCp2, B, slot)
@@ -698,12 +702,16 @@ function createLiveWaterEngine() {
       if (slopeMode) {
         let f = slopeYAt(x[i]-padX, smCurTops, curCp1, curCp2, B, slot)
         let delta = y[i]-(f-inset)
+        let s = slopeDAt(x[i]-padX, smCurTops, curCp1, curCp2, B, slot)
+        let den = 1+s*s
+        let fPrev = slopeYAt(x[i]-padX, smPrevTops, prevCp1, prevCp2, B, slot)
+        let rise = fPrev-f
+        let upSpeed = -vy[i]
+        let stuck = contact[i] != 0 && upSpeed <= stickEsc
+        if (!stuck && delta <= 0 && -delta <= stickBand && upSpeed <= stickEsc) stuck = true
+        contact[i] = stuck ? 1 : 0
         if (delta > 0) {
-          let s = slopeDAt(x[i]-padX, smCurTops, curCp1, curCp2, B, slot)
-          let fPrev = slopeYAt(x[i]-padX, smPrevTops, prevCp1, prevCp2, B, slot)
-          let rise = fPrev-f
           let extra = rise > 0 ? rise*pf*sideGain : 0
-          let den = 1+s*s
           x[i] += s*(delta+extra)/den
           y[i] -= (delta+extra)/den
           if (x[i] < padX+wallPad) x[i] = padX+wallPad
@@ -717,6 +725,14 @@ function createLiveWaterEngine() {
             y[i] -= br*pf*SLOPE_BAR_PUSH
             if (y[i] < topWall) y[i] = topWall
           }
+          contact[i] = 1
+        } else if (stuck) {
+          x[i] += s*delta/den
+          y[i] -= delta/den
+          if (x[i] < padX+wallPad) x[i] = padX+wallPad
+          else if (x[i] > SW-padX-wallPad) x[i] = SW-padX-wallPad
+          let f2 = slopeYAt(x[i]-padX, smCurTops, curCp1, curCp2, B, slot)
+          if (y[i] > f2-inset) y[i] = f2-inset
         }
         continue
       }
@@ -1053,12 +1069,14 @@ async function simulateWater(mat, B, nFrames, opt, progress, cancelled) {
   let N = cols*rows
   let g = 55*ref*grav, kP = 0.06, kN = 0.26, visc = 0.03*ref/ds, drag = Math.exp(-0.6*dtS), restF = 1.1
   let inset = 0.2*ds, wallPad = 0.35*ds, topWall = 3, maxV = 90*ref, maxD = Math.min(0.35*ref, 0.5*ds)*r2
+  let stickBand = STICK_BAND*ds, stickEsc = STICK_ESCAPE*ref
   let pf = (1+push)*speed-1
   if (pf < 0) pf = 0
   let rho0 = waterLattice(ds, h)*restF
   let curTops = new Float32Array(B), barPrevTops = new Float32Array(B)
   let curCp1 = new Float32Array(B-1), curCp2 = new Float32Array(B-1), prevCp1 = new Float32Array(B-1), prevCp2 = new Float32Array(B-1)
   let smCurTops = new Float32Array(B), smPrevTops = new Float32Array(B), initSmTops = new Float32Array(B)
+  let contact = new Uint8Array(N)
   let x = new Float32Array(N), y = new Float32Array(N), vx = new Float32Array(N), vy = new Float32Array(N)
   let ox = new Float32Array(N), oy = new Float32Array(N)
   let dxA = new Float32Array(N), dyA = new Float32Array(N)
@@ -1173,12 +1191,16 @@ async function simulateWater(mat, B, nFrames, opt, progress, cancelled) {
       if (slopeMode) {
         let f = slopeYAt(x[i]-padX, smCurTops, curCp1, curCp2, B, slot)
         let delta = y[i]-(f-inset)
+        let s = slopeDAt(x[i]-padX, smCurTops, curCp1, curCp2, B, slot)
+        let den = 1+s*s
+        let fPrev = slopeYAt(x[i]-padX, smPrevTops, prevCp1, prevCp2, B, slot)
+        let rise = fPrev-f
+        let upSpeed = -vy[i]
+        let stuck = contact[i] != 0 && upSpeed <= stickEsc
+        if (!stuck && delta <= 0 && -delta <= stickBand && upSpeed <= stickEsc) stuck = true
+        contact[i] = stuck ? 1 : 0
         if (delta > 0) {
-          let s = slopeDAt(x[i]-padX, smCurTops, curCp1, curCp2, B, slot)
-          let fPrev = slopeYAt(x[i]-padX, smPrevTops, prevCp1, prevCp2, B, slot)
-          let rise = fPrev-f
           let extra = rise > 0 ? rise*pf*sideGain : 0
-          let den = 1+s*s
           x[i] += s*(delta+extra)/den
           y[i] -= (delta+extra)/den
           if (x[i] < padX+wallPad) x[i] = padX+wallPad
@@ -1192,6 +1214,14 @@ async function simulateWater(mat, B, nFrames, opt, progress, cancelled) {
             y[i] -= br*pf*SLOPE_BAR_PUSH
             if (y[i] < topWall) y[i] = topWall
           }
+          contact[i] = 1
+        } else if (stuck) {
+          x[i] += s*delta/den
+          y[i] -= delta/den
+          if (x[i] < padX+wallPad) x[i] = padX+wallPad
+          else if (x[i] > SW-padX-wallPad) x[i] = SW-padX-wallPad
+          let f2 = slopeYAt(x[i]-padX, smCurTops, curCp1, curCp2, B, slot)
+          if (y[i] > f2-inset) y[i] = f2-inset
         }
         continue
       }
