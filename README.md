@@ -28,7 +28,7 @@ Requires Node 18+ and `ffmpeg` on `PATH` (or pass `--ffmpeg /path/to/ffmpeg`; th
 node tools/render-server.mjs
 ```
 
-Then open `http://127.0.0.1:17777` in your browser, load a song, choose **FFmpeg · local helper** in Export, and press **Render with FFmpeg**. Results are saved to `~/Downloads` as `<song>-boombar-v1.4.0.mp4` (existing files get `-2`, `-3`, …).
+Then open `http://127.0.0.1:17777` in your browser, load a song, choose **FFmpeg · local helper** in Export, and press **Render with FFmpeg**. Results are saved to `~/Downloads` as `<song>-boombar-v1.5.2.mp4` (existing files get `-2`, `-3`, …).
 
 Options:
 
@@ -59,6 +59,10 @@ This opens a local web wizard (`http://127.0.0.1:17778`) with global settings, p
 - Rendering uses a worker pool (default 2 Chromium processes, configurable 1–4) with a RAM guard.
 - The shared engine, settings schema, and CSS live in `shared/` and are reused by `index.html`, `batch.html`, and the headless workers; `index.html` still works directly from `file://`.
 - Restart any running single-song `tools/render-server.mjs` after updating, since it now serves `shared/` assets too.
+
+## Versioning
+
+`shared/version.js` is the single source of truth for `BOOMBOAR_VERSION`; page titles, export filenames and batch output names read it. Bump on every push: patch for fixes/polish, minor for new features. Current: **v1.5.2** (v1.4.0 baseline → v1.4.1 thumbnail re-render fix → v1.5.0 batch ETAs/stop/settings I/O/pulse colours/key controls/UI accent → v1.5.1 pulse 0% fix → v1.5.2 versioned titles).
 
 ## Deploy
 

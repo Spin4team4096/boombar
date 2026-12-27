@@ -517,6 +517,8 @@
   }
 
   async function init() {
+    document.title = `BoomBar Batch ${BOOMBOAR_VERSION}`
+    if ($('versionLabel')) $('versionLabel').textContent = BOOMBOAR_VERSION
     if (!TOKEN) { document.body.innerHTML = '<p style="padding:20px">Missing session token.</p>'; return }
     let r = await api('/api/session')
     if (!r.ok) { document.body.innerHTML = '<p style="padding:20px">Session not found.</p>'; return }

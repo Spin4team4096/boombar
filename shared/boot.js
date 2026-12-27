@@ -1,4 +1,6 @@
 function initUI() {
+  document.title = `BoomBar ${BOOMBOAR_VERSION}`
+  if (byId('versionLabel')) setText('versionLabel', BOOMBOAR_VERSION)
   loadSavedVol()
   syncUI()
   applyRes()

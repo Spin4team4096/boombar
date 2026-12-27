@@ -1,1 +1,1 @@
-let BOOMBOAR_VERSION = 'v1.4.0'
+let BOOMBOAR_VERSION = 'v1.5.2'
