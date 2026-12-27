@@ -190,15 +190,6 @@ function initUI() {
     refreshLabels()
     waterSettingsChanged()
   })
-  byId('waterPush').addEventListener('input', () => {
-    S.waterPush = parseFloat(byId('waterPush').value)
-    refreshLabels()
-  })
-  byId('waterPush').addEventListener('change', () => {
-    S.waterPush = parseFloat(byId('waterPush').value)
-    refreshLabels()
-    waterSettingsChanged()
-  })
   byId('waterSpeed').addEventListener('input', () => {
     S.waterSpeed = parseFloat(byId('waterSpeed').value)
     refreshLabels()
@@ -217,15 +208,17 @@ function initUI() {
     refreshLabels()
     waterSettingsChanged()
   })
-  byId('waterSide').addEventListener('input', () => {
-    S.waterSide = parseFloat(byId('waterSide').value)
-    refreshLabels()
-  })
-  byId('waterSide').addEventListener('change', () => {
-    S.waterSide = parseFloat(byId('waterSide').value)
-    refreshLabels()
-    waterSettingsChanged()
-  })
+  for (let id of ['waterVelX', 'waterVelY']) {
+    byId(id).addEventListener('input', () => {
+      S[id] = parseFloat(byId(id).value)
+      refreshLabels()
+    })
+    byId(id).addEventListener('change', () => {
+      S[id] = parseFloat(byId(id).value)
+      refreshLabels()
+      waterSettingsChanged()
+    })
+  }
   byId('endHold').addEventListener('input', () => {
     S.endHold = parseFloat(byId('endHold').value)
     refreshLabels()
@@ -234,6 +227,15 @@ function initUI() {
     S.endHold = parseFloat(byId('endHold').value)
     refreshLabels()
     if (!live) applyEndHoldChange()
+  })
+  byId('renderPct').addEventListener('input', () => {
+    S.renderPct = parseFloat(byId('renderPct').value)
+    refreshLabels()
+  })
+  byId('renderPct').addEventListener('change', () => {
+    S.renderPct = parseFloat(byId('renderPct').value)
+    refreshLabels()
+    if (!live) applyRenderPctChange()
   })
   byId('waterOpacity').addEventListener('input', () => {
     S.waterOpacity = parseFloat(byId('waterOpacity').value)

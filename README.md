@@ -62,7 +62,7 @@ This opens a local web wizard (`http://127.0.0.1:17778`) with global settings, p
 
 ## Versioning
 
-`shared/version.js` is the single source of truth for `BOOMBOAR_VERSION`; page titles, export filenames and batch output names read it. Bump on every push: patch for fixes/polish, minor for new features. Current: **v1.5.2** (v1.4.0 baseline → v1.4.1 thumbnail re-render fix → v1.5.0 batch ETAs/stop/settings I/O/pulse colours/key controls/UI accent → v1.5.1 pulse 0% fix → v1.5.2 versioned titles).
+`shared/version.js` is the single source of truth for `BOOMBOAR_VERSION`; page titles, export filenames and batch output names read it. Bump on every push: patch for fixes/polish, minor for new features. Current: **v1.6.0** (v1.4.0 baseline → v1.4.1 thumbnail re-render fix → v1.5.0 batch ETAs/stop/settings I/O/pulse colours/key controls/UI accent → v1.5.1 pulse 0% fix → v1.5.2 versioned titles → v1.6.0 X/Y velocity sliders, Render %, remove bar/side push).
 
 ## Deploy
 

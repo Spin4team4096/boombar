@@ -2,7 +2,6 @@ let SR = 44100
 let FPS = 60
 let END_MIN = -60, END_MAX = 60, AUTO_MAX_FRAMES = 1800
 let SHAKE_AMP = 0.03
-let SLOPE_BAR_PUSH = 0.65
 let STICK_BAND = 0.1
 let STICK_ESCAPE = 2
 let NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
@@ -349,10 +348,10 @@ function createLiveWaterEngine() {
   let barZoneH = SW/3, botPx = SH, plotH = barZoneH
   let plotW = SW
   let wres = waterResolution(S.waterCols, S.waterRows, S.dropSize), cols = wres.cols, rows = wres.rows
-  let push = S.waterPush
   let speed = S.waterSpeed != null ? Math.max(0.1, Math.min(4, S.waterSpeed)) : 1
   let grav = Math.max(0, S.waterGrav/100)
-  let sideGain = S.waterSide != null ? Math.max(0, S.waterSide/100) : 1
+  let velX = S.waterVelX != null ? Math.max(0.25, Math.min(4, S.waterVelX/100)) : 1
+  let velY = S.waterVelY != null ? Math.max(0.25, Math.min(4, S.waterVelY/100)) : 1
   let slopeMode = S.waterPhys != 'bars'
   let comb = Math.max(0, Math.min(1, S.combine/100))
   let nSub = speed > 1 ? Math.ceil(speed-1e-9) : 1
@@ -363,15 +362,13 @@ function createLiveWaterEngine() {
   let g = 55*ref*grav, kP = 0.06, kN = 0.26, visc = 0.03*ref/ds, drag = Math.exp(-0.6*dtS), restF = 1.1
   let inset = 0.2*ds, wallPad = 0.35*ds, topWall = 3, maxV = 90*ref, maxD = Math.min(0.35*ref, 0.5*ds)*r2
   let stickBand = STICK_BAND*ds, stickEsc = STICK_ESCAPE*ref
-  let pf = (1+push)*speed-1
-  if (pf < 0) pf = 0
   let rho0 = waterLattice(ds, h)*restF
   let B = live.B
   let x = new Float32Array(N), y = new Float32Array(N), vx = new Float32Array(N), vy = new Float32Array(N)
   let ox = new Float32Array(N), oy = new Float32Array(N)
   let dxA = new Float32Array(N), dyA = new Float32Array(N)
   let rho = new Float32Array(N), rhoN = new Float32Array(N)
-  let newTops = new Float32Array(B), prevTops = new Float32Array(B), curTops = new Float32Array(B), barPrevTops = new Float32Array(B), initTops = new Float32Array(B)
+  let newTops = new Float32Array(B), prevTops = new Float32Array(B), curTops = new Float32Array(B), initTops = new Float32Array(B)
   let curCp1 = new Float32Array(B-1), curCp2 = new Float32Array(B-1), prevCp1 = new Float32Array(B-1), prevCp2 = new Float32Array(B-1)
   let smCurTops = new Float32Array(B), smPrevTops = new Float32Array(B), initSmTops = new Float32Array(B)
   let contact = new Uint8Array(N)
@@ -389,10 +386,10 @@ function createLiveWaterEngine() {
     initTops[b] = botPx-(vv > 0 ? Math.pow(vv, S.curve || 1)*plotH : 0)
   }
   slopeBuild(initTops, B, comb, initSmTops, curCp1, curCp2)
-  prevCp1.set(curCp1)
-  prevCp2.set(curCp2)
   smCurTops.set(initSmTops)
   smPrevTops.set(initSmTops)
+  prevCp1.set(curCp1)
+  prevCp2.set(curCp2)
   for (let c = 0; c < cols; c++) {
     let xc = padX+(c+0.5)*ds
     let yb = terrainTop(xc)-0.52*ds
@@ -447,7 +444,7 @@ function createLiveWaterEngine() {
   }
   let runStep = () => {
     for (let i = 0; i < N; i++) { vy[i] += g*dtS; vx[i] *= drag; vy[i] *= drag }
-    for (let i = 0; i < N; i++) { ox[i] = x[i]; oy[i] = y[i]; x[i] += vx[i]*dtS; y[i] += vy[i]*dtS }
+    for (let i = 0; i < N; i++) { ox[i] = x[i]; oy[i] = y[i]; x[i] += vx[i]*dtS*velX; y[i] += vy[i]*dtS*velY }
     buildGrid()
     buildPairs()
     rho.fill(0)
@@ -471,7 +468,7 @@ function createLiveWaterEngine() {
       dxA[j] -= nx
       dyA[j] -= ny
     }
-    for (let i = 0; i < N; i++) { x[i] += dxA[i]; y[i] += dyA[i] }
+    for (let i = 0; i < N; i++) { x[i] += dxA[i]*velX; y[i] += dyA[i]*velY }
     for (let i = 0; i < N; i++) {
       if (x[i] < padX+wallPad) x[i] = padX+wallPad
       else if (x[i] > SW-padX-wallPad) x[i] = SW-padX-wallPad
@@ -482,27 +479,21 @@ function createLiveWaterEngine() {
         let delta = y[i]-(f-inset)
         let s = slopeDAt(x[i]-padX, smCurTops, curCp1, curCp2, B, slot)
         let den = 1+s*s
-        let fPrev = slopeYAt(x[i]-padX, smPrevTops, prevCp1, prevCp2, B, slot)
-        let rise = fPrev-f
         let upSpeed = -vy[i]
         let stuck = contact[i] != 0 && upSpeed <= stickEsc
         if (!stuck && delta <= 0 && -delta <= stickBand && upSpeed <= stickEsc) stuck = true
         contact[i] = stuck ? 1 : 0
         if (delta > 0) {
-          let extra = rise > 0 ? rise*pf*sideGain : 0
-          x[i] += s*(delta+extra)/den
-          y[i] -= (delta+extra)/den
+          let fPrev = slopeYAt(x[i]-padX, smPrevTops, prevCp1, prevCp2, B, slot)
+          let rise = fPrev-f
+          let terrainPart = rise > 0 ? Math.min(delta, rise) : 0
+          let staticPart = delta-terrainPart
+          x[i] += s*(terrainPart*velX+staticPart)/den
+          y[i] -= (terrainPart*velY+staticPart)/den
           if (x[i] < padX+wallPad) x[i] = padX+wallPad
           else if (x[i] > SW-padX-wallPad) x[i] = SW-padX-wallPad
           let f2 = slopeYAt(x[i]-padX, smCurTops, curCp1, curCp2, B, slot)
           if (y[i] > f2-inset) y[i] = f2-inset
-          let kb = Math.floor((x[i]-padX)/slot)
-          kb = kb < 0 ? 0 : kb >= B ? B-1 : kb
-          let br = barPrevTops[kb]-curTops[kb]
-          if (br > 0) {
-            y[i] -= br*pf*SLOPE_BAR_PUSH
-            if (y[i] < topWall) y[i] = topWall
-          }
           contact[i] = 1
         } else if (stuck) {
           x[i] += s*delta/den
@@ -523,27 +514,13 @@ function createLiveWaterEngine() {
           x[i] = ox[i] < barX0 ? barX0-inset : barX1+inset
         } else {
           let rise = smPrevTops[bi]-topC
-          if (rise > 0) {
-            y[i] = Math.min(y[i], topC-inset-rise*pf)
-            if (sideGain > 0) {
-              let rl = bi > 0 ? smPrevTops[bi-1]-smCurTops[bi-1] : 0
-              let rr = bi < B-1 ? smPrevTops[bi+1]-smCurTops[bi+1] : 0
-              let lat = rr-rl
-              if (lat != 0) {
-                let nx = x[i]+lat*sideGain*(1+pf)
-                if (nx < padX+wallPad) nx = padX+wallPad
-                else if (nx > SW-padX-wallPad) nx = SW-padX-wallPad
-                let nbi = Math.floor((nx-padX)/slot)
-                if (nbi >= 0 && nbi < B && nbi != bi && y[i] > smCurTops[nbi]-inset) nx = nbi > bi ? padX+(bi+1)*slot-inset : padX+bi*slot+inset
-                x[i] = nx
-              }
-            }
-          } else y[i] = Math.min(y[i], topC-inset)
+          let extra = rise > 0 && velY > 1 ? rise*(velY-1) : 0
+          y[i] = Math.min(y[i], topC-inset-extra)
         }
       }
     }
     for (let i = 0; i < N; i++) {
-      let nvx = (x[i]-ox[i])/dtS, nvy = (y[i]-oy[i])/dtS
+      let nvx = (x[i]-ox[i])/dtS/velX, nvy = (y[i]-oy[i])/dtS/velY
       let sp = Math.hypot(nvx, nvy)
       if (sp > maxV) { nvx *= maxV/sp; nvy *= maxV/sp }
       vx[i] = nvx
@@ -561,9 +538,7 @@ function createLiveWaterEngine() {
   }
   prevTops.set(initTops)
   curTops.set(initTops)
-  barPrevTops.set(initTops)
   slopeBuild(curTops, B, comb, smCurTops, curCp1, curCp2)
-  slopeBuild(barPrevTops, B, comb, smPrevTops, prevCp1, prevCp2)
   for (let w = 0; w < Math.ceil(30/r); w++) runStep()
   let water = {xs: new Uint16Array(2*N), ys: new Uint16Array(2*N), n: N, frames: 2, cols, rows}
   let writePos = shift => {
@@ -590,14 +565,10 @@ function createLiveWaterEngine() {
       newTops[b] = botPx-(vv > 0 ? Math.pow(vv, S.curve || 1)*plotH : 0)
     }
     for (let sb = 1; sb <= nSub; sb++) {
-      let f1 = sb/nSub, f0 = (sb-1)/nSub
-      for (let b = 0; b < B; b++) {
-        let d = newTops[b]-prevTops[b]
-        curTops[b] = prevTops[b]+d*f1
-        barPrevTops[b] = prevTops[b]+d*f0
-      }
+      let f1 = sb/nSub
+      for (let b = 0; b < B; b++) curTops[b] = prevTops[b]+(newTops[b]-prevTops[b])*f1
+      smPrevTops.set(smCurTops); prevCp1.set(curCp1); prevCp2.set(curCp2)
       slopeBuild(curTops, B, comb, smCurTops, curCp1, curCp2)
-      slopeBuild(barPrevTops, B, comb, smPrevTops, prevCp1, prevCp2)
       runStep()
     }
     prevTops.set(newTops)
@@ -833,13 +804,13 @@ async function simulateWater(mat, B, nFrames, opt, progress, cancelled) {
   let barZoneH = SW/3, botPx = SH, plotH = barZoneH
   let plotW = SW
   let wres = waterResolution(opt.cols, opt.rows, opt.dropSize), cols = wres.cols, rows = wres.rows
-  let push = opt.push != null ? opt.push : 1
   let curve = opt.curve != null ? opt.curve : 1
   let slopeMode = opt.phys != 'bars'
   let comb = Math.max(0, Math.min(1, opt.combine != null ? opt.combine : 0))
   let speed = opt.speed != null ? Math.max(0.1, Math.min(4, opt.speed)) : 1
   let grav = opt.grav != null ? Math.max(0, opt.grav) : 1
-  let sideGain = opt.side != null ? Math.max(0, opt.side) : 1
+  let velX = opt.velX != null ? Math.max(0.25, Math.min(4, opt.velX)) : 1
+  let velY = opt.velY != null ? Math.max(0.25, Math.min(4, opt.velY)) : 1
   let nSub = speed > 1 ? Math.ceil(speed-1e-9) : 1
   let r = speed/nSub, r2 = r*r
   let ds = plotW/cols, h = 2.4*ds, dt = 1/60, dtS = dt*r
@@ -848,10 +819,8 @@ async function simulateWater(mat, B, nFrames, opt, progress, cancelled) {
   let g = 55*ref*grav, kP = 0.06, kN = 0.26, visc = 0.03*ref/ds, drag = Math.exp(-0.6*dtS), restF = 1.1
   let inset = 0.2*ds, wallPad = 0.35*ds, topWall = 3, maxV = 90*ref, maxD = Math.min(0.35*ref, 0.5*ds)*r2
   let stickBand = STICK_BAND*ds, stickEsc = STICK_ESCAPE*ref
-  let pf = (1+push)*speed-1
-  if (pf < 0) pf = 0
   let rho0 = waterLattice(ds, h)*restF
-  let curTops = new Float32Array(B), barPrevTops = new Float32Array(B)
+  let curTops = new Float32Array(B)
   let curCp1 = new Float32Array(B-1), curCp2 = new Float32Array(B-1), prevCp1 = new Float32Array(B-1), prevCp2 = new Float32Array(B-1)
   let smCurTops = new Float32Array(B), smPrevTops = new Float32Array(B), initSmTops = new Float32Array(B)
   let contact = new Uint8Array(N)
@@ -870,10 +839,10 @@ async function simulateWater(mat, B, nFrames, opt, progress, cancelled) {
   }
   computeTops(0, initTops)
   slopeBuild(initTops, B, comb, initSmTops, curCp1, curCp2)
-  prevCp1.set(curCp1)
-  prevCp2.set(curCp2)
   smCurTops.set(initSmTops)
   smPrevTops.set(initSmTops)
+  prevCp1.set(curCp1)
+  prevCp2.set(curCp2)
   let terrainTop = px => {
     if (slopeMode) return slopeYAt(px-padX, initSmTops, curCp1, curCp2, B, slot)
     let bi = Math.floor((px-padX)/slot)
@@ -936,7 +905,7 @@ async function simulateWater(mat, B, nFrames, opt, progress, cancelled) {
   }
   let step = (xs, ys, base) => {
     for (let i = 0; i < N; i++) { vy[i] += g*dtS; vx[i] *= drag; vy[i] *= drag }
-    for (let i = 0; i < N; i++) { ox[i] = x[i]; oy[i] = y[i]; x[i] += vx[i]*dtS; y[i] += vy[i]*dtS }
+    for (let i = 0; i < N; i++) { ox[i] = x[i]; oy[i] = y[i]; x[i] += vx[i]*dtS*velX; y[i] += vy[i]*dtS*velY }
     buildGrid()
     buildPairs()
     rho.fill(0)
@@ -960,7 +929,7 @@ async function simulateWater(mat, B, nFrames, opt, progress, cancelled) {
       dxA[j] -= nx
       dyA[j] -= ny
     }
-    for (let i = 0; i < N; i++) { x[i] += dxA[i]; y[i] += dyA[i] }
+    for (let i = 0; i < N; i++) { x[i] += dxA[i]*velX; y[i] += dyA[i]*velY }
     for (let i = 0; i < N; i++) {
       if (x[i] < padX+wallPad) x[i] = padX+wallPad
       else if (x[i] > SW-padX-wallPad) x[i] = SW-padX-wallPad
@@ -971,27 +940,21 @@ async function simulateWater(mat, B, nFrames, opt, progress, cancelled) {
         let delta = y[i]-(f-inset)
         let s = slopeDAt(x[i]-padX, smCurTops, curCp1, curCp2, B, slot)
         let den = 1+s*s
-        let fPrev = slopeYAt(x[i]-padX, smPrevTops, prevCp1, prevCp2, B, slot)
-        let rise = fPrev-f
         let upSpeed = -vy[i]
         let stuck = contact[i] != 0 && upSpeed <= stickEsc
         if (!stuck && delta <= 0 && -delta <= stickBand && upSpeed <= stickEsc) stuck = true
         contact[i] = stuck ? 1 : 0
         if (delta > 0) {
-          let extra = rise > 0 ? rise*pf*sideGain : 0
-          x[i] += s*(delta+extra)/den
-          y[i] -= (delta+extra)/den
+          let fPrev = slopeYAt(x[i]-padX, smPrevTops, prevCp1, prevCp2, B, slot)
+          let rise = fPrev-f
+          let terrainPart = rise > 0 ? Math.min(delta, rise) : 0
+          let staticPart = delta-terrainPart
+          x[i] += s*(terrainPart*velX+staticPart)/den
+          y[i] -= (terrainPart*velY+staticPart)/den
           if (x[i] < padX+wallPad) x[i] = padX+wallPad
           else if (x[i] > SW-padX-wallPad) x[i] = SW-padX-wallPad
           let f2 = slopeYAt(x[i]-padX, smCurTops, curCp1, curCp2, B, slot)
           if (y[i] > f2-inset) y[i] = f2-inset
-          let kb = Math.floor((x[i]-padX)/slot)
-          kb = kb < 0 ? 0 : kb >= B ? B-1 : kb
-          let br = barPrevTops[kb]-curTops[kb]
-          if (br > 0) {
-            y[i] -= br*pf*SLOPE_BAR_PUSH
-            if (y[i] < topWall) y[i] = topWall
-          }
           contact[i] = 1
         } else if (stuck) {
           x[i] += s*delta/den
@@ -1012,27 +975,13 @@ async function simulateWater(mat, B, nFrames, opt, progress, cancelled) {
           x[i] = ox[i] < barX0 ? barX0-inset : barX1+inset
         } else {
           let rise = smPrevTops[bi]-topC
-          if (rise > 0) {
-            y[i] = Math.min(y[i], topC-inset-rise*pf)
-            if (sideGain > 0) {
-              let rl = bi > 0 ? smPrevTops[bi-1]-smCurTops[bi-1] : 0
-              let rr = bi < B-1 ? smPrevTops[bi+1]-smCurTops[bi+1] : 0
-              let lat = rr-rl
-              if (lat != 0) {
-                let nx = x[i]+lat*sideGain*(1+pf)
-                if (nx < padX+wallPad) nx = padX+wallPad
-                else if (nx > SW-padX-wallPad) nx = SW-padX-wallPad
-                let nbi = Math.floor((nx-padX)/slot)
-                if (nbi >= 0 && nbi < B && nbi != bi && y[i] > smCurTops[nbi]-inset) nx = nbi > bi ? padX+(bi+1)*slot-inset : padX+bi*slot+inset
-                x[i] = nx
-              }
-            }
-          } else y[i] = Math.min(y[i], topC-inset)
+          let extra = rise > 0 && velY > 1 ? rise*(velY-1) : 0
+          y[i] = Math.min(y[i], topC-inset-extra)
         }
       }
     }
     for (let i = 0; i < N; i++) {
-      let nvx = (x[i]-ox[i])/dtS, nvy = (y[i]-oy[i])/dtS
+      let nvx = (x[i]-ox[i])/dtS/velX, nvy = (y[i]-oy[i])/dtS/velY
       let sp = Math.hypot(nvx, nvy)
       if (sp > maxV) { nvx *= maxV/sp; nvy *= maxV/sp }
       vx[i] = nvx
@@ -1054,11 +1003,9 @@ async function simulateWater(mat, B, nFrames, opt, progress, cancelled) {
     }
   }
   computeTops(0, tops)
-  curTops.set(tops)
-  barPrevTops.set(tops)
   prevTops.set(tops)
   curTops.set(initTops)
-  barPrevTops.set(initTops)
+  smPrevTops.set(initSmTops); prevCp1.set(curCp1); prevCp2.set(curCp2)
   for (let w = 0; w < Math.ceil(30/r); w++) step(null, null, 0)
   let capFrom = opt.captureFrom != null ? Math.max(0, Math.min(nFrames-1, opt.captureFrom|0)) : 0
   let capTo = opt.captureTo != null ? Math.max(capFrom, Math.min(nFrames-1, opt.captureTo|0)) : nFrames-1
@@ -1073,39 +1020,39 @@ async function simulateWater(mat, B, nFrames, opt, progress, cancelled) {
   let connected = () => {
     buildGrid()
     seen.fill(0)
-    let sp = 0, count = 0
-    seen[0] = 1
-    stack[sp++] = 0
-    let h2 = h*h
-    while (sp > 0) {
-      let i = stack[--sp]
-      count++
-      let cx = Math.floor((x[i]-gx0)/cellSize), cy = Math.floor(y[i]/cellSize)
-      cx = cx < 0 ? 0 : cx >= cellsX ? cellsX-1 : cx
-      cy = cy < 0 ? 0 : cy >= cellsY ? cellsY-1 : cy
-      let y0 = cy > 0 ? cy-1 : 0, y1 = cy < cellsY-1 ? cy+1 : cellsY-1
-      let x0 = cx > 0 ? cx-1 : 0, x1 = cx < cellsX-1 ? cx+1 : cellsX-1
-      for (let yy = y0; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) {
-        for (let j = cellHead[yy*cellsX+xx]; j >= 0; j = next[j]) {
-          if (seen[j]) continue
-          let ddx = x[i]-x[j], ddy = y[i]-y[j]
-          if (ddx*ddx+ddy*ddy < h2) { seen[j] = 1; stack[sp++] = j }
+    let best = 0, sp = 0, h2 = h*h
+    for (let s = 0; s < N; s++) {
+      if (seen[s]) continue
+      let count = 0
+      seen[s] = 1
+      stack[sp++] = s
+      while (sp > 0) {
+        let i = stack[--sp]
+        count++
+        let cx = Math.floor((x[i]-gx0)/cellSize), cy = Math.floor(y[i]/cellSize)
+        cx = cx < 0 ? 0 : cx >= cellsX ? cellsX-1 : cx
+        cy = cy < 0 ? 0 : cy >= cellsY ? cellsY-1 : cy
+        let y0 = cy > 0 ? cy-1 : 0, y1 = cy < cellsY-1 ? cy+1 : cellsY-1
+        let x0 = cx > 0 ? cx-1 : 0, x1 = cx < cellsX-1 ? cx+1 : cellsX-1
+        for (let yy = y0; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) {
+          for (let j = cellHead[yy*cellsX+xx]; j >= 0; j = next[j]) {
+            if (seen[j]) continue
+            let ddx = x[i]-x[j], ddy = y[i]-y[j]
+            if (ddx*ddx+ddy*ddy < h2) { seen[j] = 1; stack[sp++] = j }
+          }
         }
       }
+      if (count > best) best = count
     }
-    return count == N
+    return best >= N - Math.max(16, Math.ceil(N*0.02))
   }
   for (let k = 0; k < nFrames; k++) {
     computeTops(k, tops)
     for (let sb = 1; sb <= nSub; sb++) {
-      let f1 = sb/nSub, f0 = (sb-1)/nSub
-      for (let b = 0; b < B; b++) {
-        let d = tops[b]-prevTops[b]
-        curTops[b] = prevTops[b]+d*f1
-        barPrevTops[b] = prevTops[b]+d*f0
-      }
+      let f1 = sb/nSub
+      for (let b = 0; b < B; b++) curTops[b] = prevTops[b]+(tops[b]-prevTops[b])*f1
+      smPrevTops.set(smCurTops); prevCp1.set(curCp1); prevCp2.set(curCp2)
       slopeBuild(curTops, B, comb, smCurTops, curCp1, curCp2)
-      slopeBuild(barPrevTops, B, comb, smPrevTops, prevCp1, prevCp2)
       let inCap = k >= capFrom && k <= capTo
       step(sb == nSub && inCap ? xs : null, sb == nSub && inCap ? ys : null, (k-capFrom)*N)
     }

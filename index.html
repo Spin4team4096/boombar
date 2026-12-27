@@ -45,6 +45,7 @@
       <div class="row two"><label>All colours</label><div class="btn-pair"><button id="setAllColorBtn" class="btn" type="button">Set every colour</button><button id="randomColorBtn" class="btn" type="button">Random</button></div><input id="allColorPicker" type="color" value="#ff8000"></div>
       <div class="row emphasis" id="dropSizeRow"><label for="dropSize">Droplet size</label><input id="dropSize" type="range" min="25" max="200" step="5" value="75" title="Physics grain: smaller = finer droplets (more particles, fits tighter crevices)"><output id="dropSizeOut"></output></div>
       <div class="row emphasis" id="shakeRow"><label for="shake">Camera shake</label><input id="shake" type="range" min="0" max="200" step="1" value="32" title="Random camera shake from the pulse &amp; driver; zooms in just enough that the frame never leaves the simulation"><output id="shakeOut"></output></div>
+      <div class="row emphasis"><label for="renderPct">Render %</label><input id="renderPct" type="range" min="1" max="100" step="1" value="100" title="Render only this percentage of the input audio. Under 100% overrides end silence so test renders need only the needed frames."><output id="renderPctOut">100%</output></div>
     </div>
 
     <div class="sub">I use 25% droplet size for maximum coolness and quality :P</div>
@@ -94,11 +95,11 @@
         <div class="row"><label for="endHold">End silence</label><input id="endHold" type="range" min="-60" max="60" step="0.1" value="0" title="Extra silence at the end (negative trims trailing silence). Auto-set when a song is imported."><output id="endHoldOut"></output></div>
         <div class="row"><label for="waterSpeed">Speed</label><input id="waterSpeed" type="range" min="0.25" max="2.5" step="0.05" value="1.25" title="Water simulation speed — faster launches and falls, same trajectories"><output id="waterSpeedOut"></output></div>
         <div class="row"><label for="waterGrav">Gravity</label><input id="waterGrav" type="range" min="0" max="200" step="5" value="100" title="Gravity multiplier — 0% = zero gravity"><output id="waterGravOut"></output></div>
-        <div class="row"><label for="waterSide">Side push</label><input id="waterSide" type="range" min="0" max="250" step="5" value="100" title="Lateral push when the bar pattern shifts sideways (sweeps, sliding notes)"><output id="waterSideOut"></output></div>
+        <div class="row"><label for="waterVelX">X velocity</label><input id="waterVelX" type="range" min="25" max="400" step="5" value="100" title="Multiplies horizontal water velocity — 100% = normal"><output id="waterVelXOut"></output></div>
+        <div class="row"><label for="waterVelY">Y velocity</label><input id="waterVelY" type="range" min="25" max="400" step="5" value="100" title="Multiplies vertical water velocity — 100% = normal"><output id="waterVelYOut"></output></div>
         <div class="row"><label for="waterCols">Columns</label><input id="waterCols" type="range" min="32" max="128" step="4" value="96"><output id="waterColsOut"></output></div>
         <div class="row"><label for="waterRows">Rows</label><input id="waterRows" type="range" min="2" max="32" step="1" value="10"><output id="waterRowsOut"></output></div>
         <div class="span-info" id="waterInfo"></div>
-        <div class="row"><label for="waterPush">Bar push</label><input id="waterPush" type="range" min="0" max="3" step="0.1" value="0.7"><output id="waterPushOut"></output></div>
         <div class="row"><label for="waterOpacity">Opacity</label><input id="waterOpacity" type="range" min="15" max="85" step="1" value="64"><output id="waterOpacityOut"></output></div>
         <div class="row"><label for="blobSize">Blob size</label><input id="blobSize" type="range" min="25" max="200" step="5" value="100" title="Visual blob radius only — does not change physics"><output id="blobSizeOut"></output></div>
         <div class="row"><label for="blobby">Blobbyness</label><input id="blobby" type="range" min="50" max="200" step="5" value="100" title="Higher = gooier merged blobs · lower = tighter separate drops"><output id="blobbyOut"></output></div>
