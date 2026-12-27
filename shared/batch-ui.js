@@ -12,6 +12,7 @@
   let drawerRefs = new Map()
   let cardRefs = new Map()
   let renderRunning = false
+  let stopping = false
   let renderJobs = []
   let thumbRenderQueued = false
   let thumbRenderAll = false
@@ -29,11 +30,39 @@
     return s + (c.unit || '')
   }
 
+  function fmtEtaDuration(sec) {
+    sec = Math.max(0, Math.round(sec))
+    let h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60
+    if (h > 0) return `${h}h ${m}m ${s}s`
+    if (m > 0) return `${m}m ${s}s`
+    return `${s}s`
+  }
+
+  function fmtEtaClock(ms) {
+    let d = new Date(ms), now = new Date()
+    if (isNaN(d.getTime())) return ''
+    let hm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0')
+    let day0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+    let day1 = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+    let days = Math.round((day1 - day0) / 86400000)
+    if (days <= 0) return hm
+    if (days == 1) return 'tomorrow ' + hm
+    if (days < 7) return d.toLocaleDateString(undefined, {weekday: 'short'}) + ' ' + hm
+    return d.toLocaleDateString(undefined, {day: 'numeric', month: 'short'}) + ' ' + hm
+  }
+
+  function fmtEta(etaAt, etaSeconds, fallback) {
+    if (etaAt == null || etaSeconds == null) return fallback || ''
+    let rem = Math.max(0, (etaAt - Date.now()) / 1000)
+    return `ETA: ${fmtEtaClock(etaAt)} (${fmtEtaDuration(rem)})`
+  }
+
   function makeColorField(value, onChange) {
     let wrap = el('div', 'color-field')
     let picker = el('input')
     picker.type = 'color'
-    picker.value = /^#[0-9a-f]{6}$/i.test(value) ? value : '#ff8000'
+    picker.value = /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : '#ff8000'
+    let committed = picker.value
     let text = el('input')
     text.type = 'text'
     text.value = picker.value
@@ -45,7 +74,8 @@
     picker.addEventListener('change', () => {
       text.value = picker.value
       text.classList.remove('invalid')
-      onChange(picker.value)
+      committed = picker.value
+      onChange(committed)
     })
     text.addEventListener('input', () => {
       let col = boombarParseColor(text.value)
@@ -54,22 +84,23 @@
     })
     let commitText = () => {
       let col = boombarParseColor(text.value)
-      if (!col) { text.value = picker.value; text.classList.remove('invalid'); return }
+      if (!col) { text.value = committed; text.classList.remove('invalid'); return }
       text.value = col
       text.classList.remove('invalid')
-      if (picker.value != col) { picker.value = col; onChange(col) }
+      picker.value = col
+      if (col != committed) { committed = col; onChange(col) }
     }
     text.addEventListener('change', commitText)
     text.addEventListener('blur', commitText)
     wrap.append(picker, text)
-    wrap._set = col => { col = boombarParseColor(col) || '#ff8000'; picker.value = col; text.value = col; text.classList.remove('invalid') }
+    wrap._set = col => { col = (boombarParseColor(col) || '#ff8000').toLowerCase(); committed = col; picker.value = col; text.value = col; text.classList.remove('invalid') }
     wrap._get = () => picker.value
     return wrap
   }
 
   function makeControlRow(c, getter, setter, opts) {
     opts = opts || {}
-    let row = el('div', 'control-row')
+    let row = el('div', 'control-row' + (['dropSize', 'shake'].includes(c.key) ? ' emphasis' : ''))
     row.dataset.key = c.key
     let lab = el('label')
     lab.textContent = c.label
@@ -117,6 +148,7 @@
 
   function applyGlobal(key, val, commit) {
     globalS[key] = val
+    if (key == 'bar1') boombarApplyAccent(document.documentElement, val)
     if (key == 'pulseMin' && globalS.pulseMin > globalS.pulseMax) { globalS.pulseMax = globalS.pulseMin; let r = globalRefs.get('pulseMax'); if (r) r._set(globalS.pulseMax) }
     if (key == 'pulseMax' && globalS.pulseMax < globalS.pulseMin) { globalS.pulseMin = globalS.pulseMax; let r = globalRefs.get('pulseMin'); if (r) r._set(globalS.pulseMin) }
     if (BOOMBOAR_COLOR_KEYS.includes(key)) {
@@ -142,15 +174,23 @@
         host.appendChild(row)
       }
     }
-    let gc = makeColorField(globalS.bar1, col => {
+    let applyGlobalAll = col => {
       for (let k of BOOMBOAR_COLOR_KEYS) globalS[k] = col
       for (let k of BOOMBOAR_COLOR_KEYS) { let r = globalRefs.get(k); if (r) r._set(col) }
+      boombarApplyAccent(document.documentElement, col)
       for (let song of files) refreshSongCard(song.id)
       syncDrawerValues(); scheduleThumbRender()
-    })
+    }
+    let gc = makeColorField(globalS.bar1, col => applyGlobalAll(col))
     globalAllColorField = gc
     let colorHost = $('globalAllColorHost')
-    if (colorHost) colorHost.appendChild(gc)
+    if (colorHost) { colorHost.innerHTML = ''; colorHost.appendChild(gc) }
+    $('randomGlobalColorBtn').onclick = () => {
+      let col = boombarRandomColor()
+      gc._set(col)
+      applyGlobalAll(col)
+    }
+    boombarApplyAccent(document.documentElement, globalS.bar1)
   }
 
   function effFor(id) {
@@ -174,6 +214,7 @@
     ref.meta.textContent = `${fmtTime(song.duration || 0)}${n ? ' · ' + n + ' override' + (n == 1 ? '' : 's') : ''}`
     ref.color._set(eff.bar1)
     ref.resetColors.style.visibility = colorOverrideCount(id) ? 'visible' : 'hidden'
+    boombarApplyAccent(ref.card, eff.bar1)
     ref.card.classList.toggle('active', activeId == id)
   }
 
@@ -195,9 +236,11 @@
       let colors = el('div', 'song-colors')
       let cl = el('span', 'clabel'); cl.textContent = 'All colours'
       let colorWrap = makeColorField(effFor(song.id).bar1, col => applySongColors(song.id, col))
+      let rnd = el('button', 'btn small'); rnd.type = 'button'; rnd.textContent = 'Random'; rnd.title = 'Randomise all colours for this song'
+      rnd.addEventListener('click', () => { applySongColors(song.id, boombarRandomColor()) })
       let rc = el('button', 'btn small'); rc.type = 'button'; rc.textContent = 'Use global'; rc.title = 'Clear per-song colour overrides'
       rc.addEventListener('click', () => { clearSongColors(song.id) })
-      colors.append(cl, colorWrap, rc)
+      colors.append(cl, colorWrap, rnd, rc)
       info.append(nm, meta, colors)
       let actions = el('div', 'song-actions')
       let adv = el('button', 'btn small'); adv.type = 'button'; adv.textContent = 'Advanced'
@@ -287,6 +330,7 @@
   function updateDrawerOverrideUI() {
     if (!activeId) return
     let eff = effFor(activeId), ov = overrides[activeId] || {}
+    boombarApplyAccent($('drawer'), eff.bar1)
     for (let [k, row] of drawerRefs) {
       row.classList.toggle('overridden', k in ov)
       if (row._set) row._set(eff[k])
@@ -351,13 +395,20 @@
     for (let j of jobs) {
       let row = el('div', 'job-row ' + j.state)
       let nm = el('div', 'job-name'); nm.textContent = j.name; nm.title = j.name
+      let info = el('div', 'job-stage-wrap')
       let st = el('div', 'job-stage')
       st.textContent = j.state == 'error' ? (j.error || j.stage) : j.state == 'done' ? ('Done · ' + (j.outPath || j.outName || '')) : (j.message || j.stage || j.state)
       st.title = st.textContent
       if (j.state == 'done' && j.outPath) st.title = j.outPath
+      info.append(st)
+      if (j.state == 'running' || j.state == 'queued') {
+        let eta = el('div', 'job-eta')
+        eta.textContent = j.etaAt != null && j.etaSeconds != null ? fmtEta(j.etaAt, j.etaSeconds) : (j.state == 'running' ? 'ETA: estimating…' : 'ETA: —')
+        info.append(eta)
+      }
       let bar = el('div', 'job-bar'); let fill = el('div'); fill.style.width = Math.round((j.progress || 0)*100) + '%'; bar.appendChild(fill)
       let pct = el('div', 'job-pct'); pct.textContent = Math.round((j.progress || 0)*100) + '%'
-      row.append(nm, st, bar, pct)
+      row.append(nm, info, bar, pct)
       host.appendChild(row)
     }
   }
@@ -368,14 +419,21 @@
       renderJobs = st.jobs
       if (renderJobs.length) {
         $('progressPanel').classList.remove('hidden')
-        let done = renderJobs.filter(j => j.state == 'done').length, err = renderJobs.filter(j => j.state == 'error').length
+        let done = renderJobs.filter(j => j.state == 'done').length, err = renderJobs.filter(j => j.state == 'error').length, stopped = renderJobs.filter(j => j.state == 'stopped').length
         let avg = renderJobs.reduce((a, j) => a + (j.progress || 0), 0) / renderJobs.length
-        $('batchOverall').textContent = renderRunning ? `${done}/${renderJobs.length} done${err ? ' · ' + err + ' failed' : ''} · ${Math.round(avg*100)}%` : `${done}/${renderJobs.length} done${err ? ' · ' + err + ' failed' : ''} · ${Math.round(avg*100)}%`
+        let stats = `${done}/${renderJobs.length} done${err ? ' · ' + err + ' failed' : ''}${stopped ? ' · ' + stopped + ' stopped' : ''} · ${Math.round(avg*100)}%`
+        $('batchOverall').textContent = !renderRunning && stopped ? 'Stopped · ' + stats : stats
         $('overallFill').style.width = Math.round(avg*100) + '%'
+        $('batchEta').textContent = renderRunning ? fmtEta(st.etaAt, st.etaSeconds, 'ETA: estimating…') : ''
+        if (!renderRunning && stopping) stopping = false
+        $('stopBtn').disabled = !renderRunning || stopping
+        $('stopBtn').textContent = stopping ? 'Stopping…' : 'Stop'
         renderJobRows(renderJobs)
       }
     }
     $('startBtn').disabled = renderRunning
+    $('stopBtn').disabled = !renderRunning || stopping
+    $('stopBtn').textContent = stopping ? 'Stopping…' : 'Stop'
   }
 
   async function pollStatus() {
@@ -386,13 +444,25 @@
     } catch (e) {}
   }
 
+  async function stopBatch() {
+    if (!renderRunning || stopping) return
+    stopping = true
+    $('stopBtn').disabled = true
+    $('stopBtn').textContent = 'Stopping…'
+    try { await api('/api/cancel', {method: 'POST'}) } catch (e) {}
+    pollStatus()
+  }
+
   async function startBatch() {
     if (renderRunning) return
     renderRunning = true
+    stopping = false
     $('startBtn').disabled = true
+    $('stopBtn').disabled = false
     $('progressPanel').classList.remove('hidden')
     $('overallFill').style.width = '0%'
     $('batchOverall').textContent = 'Starting…'
+    $('batchEta').textContent = 'ETA: estimating…'
     let body = {global: globalS, overrides, workers: parseInt($('workers').value, 10) || 2}
     try {
       let r = await api('/api/render', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
@@ -403,9 +473,47 @@
       pollStatus()
     } catch (e) {
       renderRunning = false
+      stopping = false
       $('startBtn').disabled = false
+      $('stopBtn').disabled = true
+      $('stopBtn').textContent = 'Stop'
       $('batchOverall').textContent = 'Error: ' + (e && e.message ? e.message : e)
+      $('batchEta').textContent = ''
     }
+  }
+
+  function exportBatchSettings() {
+    let byName = {}
+    for (let song of files) { let ov = overrides[song.id]; if (ov && Object.keys(ov).length) byName[song.name] = {...ov} }
+    let data = {version: BOOMBOAR_VERSION, workers: parseInt($('workers').value, 10) || 2, global: {...globalS}, overridesByName: byName}
+    downloadBlob(new Blob([JSON.stringify(data, null, 2)], {type: 'application/json'}), 'boombar-batch-settings.json')
+    let b = $('batchExpBtn'), old = b.textContent
+    b.textContent = 'Saved'
+    setTimeout(() => { b.textContent = old }, 1400)
+  }
+
+  function applyBatchSettings(data) {
+    if (!data || typeof data != 'object' || Array.isArray(data)) throw new Error('not a settings object')
+    let gsrc = data.global && typeof data.global == 'object' && !Array.isArray(data.global) ? data.global : {}
+    globalS = boombarCoerceSettings({...BOOMBOAR_DEFAULTS, dropSize: 25, enc: 'av1', ...gsrc}, BOOMBOAR_DEFAULTS)
+    overrides = {}
+    let map = data.overridesByName && typeof data.overridesByName == 'object' ? data.overridesByName : {}
+    for (let song of files) {
+      let raw = map[song.name]
+      if (!raw || typeof raw != 'object' || Array.isArray(raw)) continue
+      let clean = boombarCoerceSettings(raw, {})
+      if (Object.keys(clean).length) overrides[song.id] = clean
+    }
+    let wn = parseInt(data.workers, 10)
+    if (wn >= 1 && wn <= 4) $('workers').value = String(wn)
+    closeDrawer()
+    buildGlobalUI()
+    renderSongList()
+  }
+
+  async function importBatchSettingsFile(file) {
+    let data = JSON.parse(await file.text())
+    applyBatchSettings(data)
   }
 
   async function init() {
@@ -421,6 +529,23 @@
     buildGlobalUI()
     renderSongList()
     $('startBtn').addEventListener('click', startBatch)
+    $('stopBtn').addEventListener('click', stopBatch)
+    $('batchExpBtn').addEventListener('click', exportBatchSettings)
+    $('batchImpBtn').addEventListener('click', () => $('batchImpInput').click())
+    $('batchImpInput').addEventListener('change', async e => {
+      let f = e.target.files[0]
+      e.target.value = ''
+      if (!f) return
+      let b = $('batchImpBtn')
+      try {
+        await importBatchSettingsFile(f)
+        b.textContent = 'Imported'
+      } catch (err) {
+        b.textContent = 'Import failed'
+        console.error(err)
+      }
+      setTimeout(() => { b.textContent = 'Import settings' }, 1600)
+    })
     $('globalToggle').addEventListener('click', () => {
       let body = $('globalBody')
       let hidden = body.style.display == 'none'

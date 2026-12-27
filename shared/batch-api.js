@@ -11,11 +11,17 @@
     let oStatus = window.setStatus, oRec = window.setRecStatus, oProg = window.setProgress
     window.setStatus = function (t, err) {
       if (oStatus) oStatus(t, err)
-      emit({stage: err ? 'error' : /Decoding/.test(t) ? 'decoding' : /Simulating|Auto-settling/.test(t) ? 'water' : /Rendering/.test(t) ? 'encoding' : /^Ready/.test(t) ? 'ready' : 'status', message: t, error: !!err})
+      let st = err ? 'error' : /Decoding/.test(t) ? 'decoding' : /Simulating|Auto-settling/.test(t) ? 'water' : /Rendering/.test(t) ? 'encoding' : /^Ready/.test(t) ? 'ready' : 'status'
+      if (st != progressState.stage) progressState.progress = 0
+      emit({stage: st, message: t, error: !!err})
     }
     window.setRecStatus = function (t, err) {
       if (oRec) oRec(t, err)
-      emit({rec: t, recError: !!err, stage: err ? 'error' : /Rendering/.test(t) ? 'encoding' : /Rendered/.test(t) ? 'done' : undefined})
+      let st = err ? 'error' : /Rendering/.test(t) ? 'encoding' : /Rendered/.test(t) ? 'done' : ''
+      if (st && st != progressState.stage) progressState.progress = 0
+      let o = {rec: t, recError: !!err}
+      if (st) o.stage = st
+      emit(o)
     }
     window.setProgress = function (p) {
       if (oProg) oProg(p)

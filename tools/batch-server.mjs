@@ -296,22 +296,116 @@ function memAvailableMB() {
   return 99999
 }
 
+function noteJobProgress(job, stage, p, msg) {
+  let now = Date.now()
+  if (stage && job.stage != stage) {
+    job.stage = stage
+    job._samples = [{t: now, p: job.progress}]
+  }
+  if (msg) job.message = msg
+  if (p == null) return
+  p = Math.max(0, Math.min(1, p))
+  if (!job._samples || !job._samples.length) job._samples = [{t: now, p: job.progress}]
+  if (p > job.progress + 1e-6) {
+    job.progress = p
+    job._samples.push({t: now, p})
+    while (job._samples.length > 2 && now - job._samples[0].t > 30000) job._samples.shift()
+  }
+}
+
+function estimateJobRemaining(job, now) {
+  if (job.state != 'running') return null
+  if (job.progress >= 0.999) return 0
+  let s = job._samples || []
+  if (s.length < 2) return null
+  let last = s[s.length-1], first = s[0]
+  if (last.t - first.t < 3000 || last.p - first.p < 0.002) return null
+  let rate = (last.p - first.p) / ((last.t - first.t) / 1000)
+  if (!(rate > 0)) return null
+  let finishAt = last.t + (1 - last.p) / rate * 1000
+  return Math.max(0, (finishAt - now) / 1000)
+}
+
+function computeRunEtas(run, now) {
+  let jobs = run.jobs || []
+  let workers = Math.max(1, Math.min(run.workers || 1, jobs.length || 1))
+  let running = jobs.filter(j => j.state == 'running')
+  let queued = jobs.filter(j => j.state == 'queued')
+  let doneDur = jobs.filter(j => j.state == 'done' && j.elapsedMs > 0).map(j => j.elapsedMs / 1000)
+  let rems = new Map(), activeFull = []
+  for (let j of running) {
+    let rem = estimateJobRemaining(j, now)
+    rems.set(j, rem)
+    if (rem != null) activeFull.push(Math.max(0, (now - (j._t0 || now)) / 1000) + rem)
+  }
+  let avgD = doneDur.length ? doneDur.reduce((a, b) => a + b, 0) / doneDur.length
+    : activeFull.length ? activeFull.reduce((a, b) => a + b, 0) / activeFull.length : null
+  let slots = []
+  for (let j of running) {
+    let rem = rems.get(j)
+    if (rem == null && avgD != null) rem = Math.max(0, avgD - Math.max(0, (now - (j._t0 || now)) / 1000))
+    slots.push(rem)
+  }
+  while (slots.length < workers) slots.push(0)
+  let out = new Map()
+  for (let j of running) {
+    let rem = rems.get(j)
+    out.set(j, rem == null ? null : {sec: Math.max(0, rem), at: now + Math.max(0, rem) * 1000})
+  }
+  if (queued.length) {
+    if (!slots.length) slots = Array.from({length: workers}, () => 0)
+    for (let j of queued) {
+      let si = -1
+      for (let k = 0; k < slots.length; k++) if (slots[k] != null && (si < 0 || slots[k] < slots[si])) si = k
+      if (si < 0) si = 0
+      let start = slots[si]
+      if (start != null && avgD != null) {
+        let fin = start + avgD
+        slots[si] = fin
+        out.set(j, {sec: fin, at: now + fin * 1000})
+      } else {
+        slots[si] = null
+        out.set(j, null)
+      }
+    }
+  }
+  let globalSec = null
+  if (!run.running || jobs.every(j => j.state == 'done' || j.state == 'error')) globalSec = 0
+  else if (slots.length && slots.every(x => x != null)) globalSec = Math.max(0, ...slots)
+  for (let j of jobs) {
+    if (j.state == 'done') out.set(j, {sec: 0, at: now})
+    else if (j.state == 'error') out.set(j, null)
+  }
+  return {out, globalSec}
+}
+
 async function runOneRender(run, job) {
   let t0 = Date.now()
   job.state = 'running'
   job.stage = 'Queued'
   job.message = 'Waiting for memory…'
+  job._t0 = t0
+  job.startedAt = t0
+  job._samples = []
   for (let i = 0; i < 600 && !run.aborted; i++) {
     if (memAvailableMB() >= 1100) break
     await sleep(2000)
   }
-  if (run.aborted) { job.state = 'error'; job.error = 'Cancelled'; return }
+  if (run.aborted) {
+    job.state = 'stopped'
+    job.stage = 'Stopped'
+    job.error = null
+    job.message = 'Stopped'
+    job.elapsedMs = Date.now() - t0
+    return
+  }
   job.stage = 'Starting'
   let browser = null, page = null, client = null
   let staging = fs.mkdtempSync(path.join(OUT_DIR, '.boombar-stage-'))
   try {
     browser = await launchBrowser()
     activeBrowsers.add(browser)
+    if (run.aborted) throw new Error('Stopped')
     page = await browser.newPage()
     page.setDefaultTimeout(0)
     page.setDefaultNavigationTimeout(0)
@@ -319,21 +413,13 @@ async function runOneRender(run, job) {
       let msg = data.message || data.rec || ''
       let p = Math.max(0, Math.min(1, data.progress != null ? data.progress : 0))
       if (data.stage == 'decoding' || /^Decoding/.test(msg)) {
-        job.stage = 'Analyzing'
-        job.message = p > 0 ? 'Analyzing audio…' : msg
-        job.progress = Math.max(job.progress, 0.10*p)
+        noteJobProgress(job, 'Analyzing', 0.10*p, p > 0 ? 'Analyzing audio…' : msg)
       } else if (data.stage == 'water' || /Simulating|Auto-settling/.test(msg)) {
-        job.stage = 'Simulating water'
-        job.message = msg
-        job.progress = Math.max(job.progress, 0.10+0.35*p)
+        noteJobProgress(job, 'Simulating water', 0.10+0.35*p, msg)
       } else if (data.stage == 'encoding' || /Rendering MP4/.test(msg)) {
-        job.stage = 'Encoding video'
-        job.message = msg
-        job.progress = Math.max(job.progress, 0.45+0.53*p)
+        noteJobProgress(job, 'Encoding video', 0.45+0.53*p, msg)
       } else if (data.stage == 'done' || /^Rendered/.test(msg)) {
-        job.stage = 'Finishing'
-        job.message = msg
-        job.progress = Math.max(job.progress, 0.985)
+        noteJobProgress(job, 'Finishing', 0.985, msg)
       } else if (data.error || data.recError || data.stage == 'error') { job.message = msg || data.error || 'Error' }
     })
     client = await page.createCDPSession()
@@ -356,9 +442,8 @@ async function runOneRender(run, job) {
       await BB.loadAudioUrl(audioUrl, name)
       return await BB.renderBatch()
     }, job.settings, audioUrl, job.song.name)
-    job.stage = 'Finishing'
-    job.progress = Math.max(job.progress, 0.985)
-    job.message = 'Writing file…'
+    if (run.aborted) throw new Error('Stopped')
+    noteJobProgress(job, 'Finishing', 0.985, 'Writing file…')
     if (!dl.guid) {
       let f = null
       for (let i = 0; i < 150 && !f; i++) {
@@ -367,6 +452,7 @@ async function runOneRender(run, job) {
         await sleep(200)
       }
       if (!f) throw new Error('Render finished but no download was captured')
+      if (run.aborted) throw new Error('Stopped')
       fs.renameSync(f, job.outPath)
     } else {
       let name = await Promise.race([dlPromise, sleep(30000).then(() => { throw new Error('Timed out waiting for download') })])
@@ -376,6 +462,7 @@ async function runOneRender(run, job) {
         let names = fs.readdirSync(staging).filter(x => !x.endsWith('.crdownload'))
         if (names.length) src = path.join(staging, names[0])
       }
+      if (run.aborted) throw new Error('Stopped')
       fs.renameSync(src, job.outPath)
     }
     job.outPath = job.outPath
@@ -384,12 +471,23 @@ async function runOneRender(run, job) {
     job.stage = 'Done'
     job.progress = 1
     job.message = job.outName
+    job._samples = []
     job.elapsedMs = Date.now() - t0
   } catch (e) {
-    job.state = 'error'
-    job.stage = 'Failed'
-    job.error = e && e.message ? e.message : String(e)
-    job.message = job.error
+    if (run.aborted) {
+      job.state = 'stopped'
+      job.stage = 'Stopped'
+      job.error = null
+      job.message = 'Stopped'
+    } else {
+      job.state = 'error'
+      job.stage = 'Failed'
+      job.error = e && e.message ? e.message : String(e)
+      job.message = job.error
+    }
+    job._samples = []
+    job.etaAt = null
+    job.etaSeconds = null
     job.elapsedMs = Date.now() - t0
   } finally {
     if (browser) activeBrowsers.delete(browser)
@@ -411,9 +509,38 @@ async function runRenderPool(run) {
     }
   }
   await Promise.all(Array.from({length: workerCount}, () => worker()))
+  if (run.aborted) for (let j of run.jobs) if (j.state == 'queued' || j.state == 'running') {
+    j.state = 'stopped'
+    j.stage = 'Stopped'
+    j.error = null
+    j.message = 'Stopped'
+    j._samples = []
+    j.etaAt = null
+    j.etaSeconds = null
+  }
   run.running = false
   run.endedAt = Date.now()
   kickThumbLoop()
+}
+
+function cancelRenderRun() {
+  if (!renderRun || !renderRun.running) return false
+  renderRun.aborted = true
+  for (let j of renderRun.jobs) if (j.state == 'queued') {
+    j.state = 'stopped'
+    j.stage = 'Stopped'
+    j.error = null
+    j.message = 'Stopped'
+    j._samples = []
+  }
+  for (let b of [...activeBrowsers]) {
+    try {
+      let pr = b.process()
+      if (pr && pr.pid) process.kill(pr.pid, 'SIGKILL')
+    } catch (e) {}
+    try { Promise.resolve().then(() => b.close()).catch(() => {}) } catch (e) {}
+  }
+  return true
 }
 
 function startRender(body) {
@@ -427,7 +554,7 @@ function startRender(body) {
     let eff = effectiveFor(song.id, global, overrides)
     if (eff.enc == 'ffmpeg') eff.enc = 'av1'
     let outPath = reserveOutPath(song)
-    return {id: song.id, song, settings: eff, state: 'queued', progress: 0, stage: 'Queued', message: '', error: null, outPath, outName: path.basename(outPath), elapsedMs: 0}
+    return {id: song.id, song, settings: eff, state: 'queued', progress: 0, stage: 'Queued', message: '', error: null, outPath, outName: path.basename(outPath), elapsedMs: 0, startedAt: 0, etaAt: null, etaSeconds: null, _t0: 0, _samples: []}
   })
   renderRun = {running: true, jobs, workers, aborted: false, startedAt: Date.now()}
   cancelCurrentThumb()
@@ -492,8 +619,8 @@ let server = http.createServer(async (req, res) => {
         } catch (e) { return json(res, 409, {error: e.message}) }
       }
       if (req.method == 'POST' && p == '/api/cancel') {
-        if (renderRun && renderRun.running) { renderRun.aborted = true }
-        return json(res, 200, {ok: true})
+        let ok = cancelRenderRun()
+        return json(res, 200, {ok, running: !!(renderRun && renderRun.running)})
       }
       if (req.method == 'POST' && p == '/api/shutdown') {
         json(res, 200, {ok: true})
@@ -501,8 +628,15 @@ let server = http.createServer(async (req, res) => {
         return
       }
       if (req.method == 'GET' && p == '/api/status') {
-        let jobs = renderRun ? renderRun.jobs.map(j => ({id: j.id, name: j.song.name, state: j.state, stage: j.stage, progress: j.progress, message: j.message, error: j.error, outName: j.outName, outPath: j.outPath, elapsedMs: j.elapsedMs})) : []
-        return json(res, 200, {running: !!(renderRun && renderRun.running), jobs, thumbs: {}, startedAt: renderRun ? renderRun.startedAt : null, endedAt: renderRun ? renderRun.endedAt : null})
+        let now = Date.now()
+        let etas = renderRun ? computeRunEtas(renderRun, now) : null
+        let jobs = renderRun ? renderRun.jobs.map(j => {
+          let e = etas ? etas.out.get(j) : null
+          let elapsedMs = j.state == 'running' && j._t0 ? now - j._t0 : j.elapsedMs
+          return {id: j.id, name: j.song.name, state: j.state, stage: j.stage, progress: j.progress, message: j.message, error: j.error, outName: j.outName, outPath: j.outPath, elapsedMs, etaAt: e ? e.at : null, etaSeconds: e ? e.sec : null}
+        }) : []
+        let globalEta = etas && etas.globalSec != null ? {etaAt: now + etas.globalSec * 1000, etaSeconds: etas.globalSec} : {etaAt: null, etaSeconds: null}
+        return json(res, 200, {running: !!(renderRun && renderRun.running), jobs, thumbs: {}, startedAt: renderRun ? renderRun.startedAt : null, endedAt: renderRun ? renderRun.endedAt : null, now, ...globalEta})
       }
       return json(res, 404, {error: 'not found'})
     }

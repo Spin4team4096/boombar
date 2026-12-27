@@ -15,8 +15,12 @@
       <div class="batch-sub">AI-assisted tool (OpenCode) · <span id="outDir"></span></div>
     </div>
     <div class="batch-head-actions">
+      <button id="batchExpBtn" class="btn small" type="button">Export settings</button>
+      <button id="batchImpBtn" class="btn small" type="button">Import settings</button>
+      <input id="batchImpInput" type="file" accept="application/json,.json" hidden>
       <label class="head-field">Workers <select id="workers"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option><option value="4">4</option></select></label>
       <button id="startBtn" class="btn mp4" type="button">Render All</button>
+      <button id="stopBtn" class="btn small stop-btn" type="button" disabled>Stop</button>
     </div>
   </header>
 
@@ -31,6 +35,7 @@
           <div class="global-all-row">
             <span class="clabel">All colours</span>
             <span id="globalAllColorHost"></span>
+            <button id="randomGlobalColorBtn" class="btn small" type="button">Random</button>
             <span class="hint-inline">Sets every colour globally (songs can override).</span>
           </div>
           <div id="globalControls" class="controls-grid"></div>
@@ -51,7 +56,10 @@
       <section class="batch-panel progress-panel hidden" id="progressPanel">
         <div class="panel-head">
           <h2>Batch status</h2>
-          <span id="batchOverall" class="hint-inline"></span>
+          <div class="batch-status-summary">
+            <span id="batchOverall" class="hint-inline"></span>
+            <span id="batchEta" class="batch-eta"></span>
+          </div>
         </div>
         <div class="overall-bar"><div id="overallFill"></div></div>
         <div id="jobList" class="job-list"></div>

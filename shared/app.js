@@ -97,6 +97,7 @@ function refreshLabels() {
 
 function refreshWaterUI() {
   byId('waterOpts').classList.toggle('off', !S.water)
+  byId('dropSizeRow').classList.toggle('off', !S.water)
   byId('waterOn').checked = S.water
 }
 
@@ -178,7 +179,7 @@ function applyRes() {
 }
 
 function lookOpts() {
-  return {bgMode: S.bgMode, pulse: S.bgMode == 'pulse' ? pulse : null, shakePulse: pulse, shake: S.shake/100, shakeSeed: frameIdx, pulseCol: S.pulseCol, pulseGain: S.pulseGain/100, pulseMin: S.pulseMin/100, pulseMax: S.pulseMax/100, bg1: S.bg1, bg2: S.bg2, shape: S.shape, combine: S.combine/100, barMode: S.barMode, bar1: S.bar1, bar2: S.bar2, radius: S.radius/100, glow: S.glow, curve: S.curve, matte: rendering && S.bgMode == 'transparent', water: S.water && water ? water : null, waterColor: S.waterColor, waterOpacity: S.waterOpacity/100, blobSize: S.blobSize/100, blobby: S.blobby/100}
+  return {bgMode: S.bgMode, pulse: S.bgMode == 'pulse' ? pulse : null, shakePulse: pulse, shake: S.shake/100, shakeSeed: frameIdx, pulseCol0: S.pulseCol0, pulseCol: S.pulseCol, pulseGain: S.pulseGain/100, pulseMin: S.pulseMin/100, pulseMax: S.pulseMax/100, bg1: S.bg1, bg2: S.bg2, shape: S.shape, combine: S.combine/100, barMode: S.barMode, bar1: S.bar1, bar2: S.bar2, radius: S.radius/100, glow: S.glow, curve: S.curve, matte: rendering && S.bgMode == 'transparent', water: S.water && water ? water : null, waterColor: S.waterColor, waterOpacity: S.waterOpacity/100, blobSize: S.blobSize/100, blobby: S.blobby/100}
 }
 
 function drawNow() {
@@ -680,13 +681,13 @@ function downloadBlob(blob, name) {
 
 function loadSavedVol() {
   try {
-    let v = parseFloat(localStorage.getItem('lunarVisVol'))
+    let v = parseFloat(localStorage.getItem('boombarVol'))
     if (isFinite(v) && v >= 0 && v <= 100) S.vol = v
   } catch (e) {}
 }
 
 function saveVol() {
-  try { localStorage.setItem('lunarVisVol', String(S.vol)) } catch (e) {}
+  try { localStorage.setItem('boombarVol', String(S.vol)) } catch (e) {}
 }
 
 function pullNumericValues() {
@@ -720,7 +721,7 @@ function applyImportedSettings(data) {
   if (!['420', '444'].includes(S.ffChroma)) S.ffChroma = DEFAULTS.ffChroma
   if (!isFinite(S.ffCrf)) S.ffCrf = DEFAULTS.ffCrf
   if (!['1280x720', '1920x1080', '2400x1350', '2880x1620'].includes(S.res)) S.res = DEFAULTS.res
-  for (let k of ['bar1', 'bar2', 'bg1', 'bg2', 'pulseCol', 'waterColor']) if (!/^#[0-9a-f]{6}$/i.test(S[k])) S[k] = DEFAULTS[k]
+  for (let k of ['bar1', 'bar2', 'bg1', 'bg2', 'pulseCol0', 'pulseCol', 'waterColor']) if (!/^#[0-9a-f]{6}$/i.test(S[k])) S[k] = DEFAULTS[k]
   syncUI()
   pullNumericValues()
   if (S.pulseMin > S.pulseMax) S.pulseMin = S.pulseMax
@@ -778,6 +779,7 @@ function bindLook(id, key) {
 function bindColor(id, key) {
   byId(id).addEventListener('input', () => {
     S[key] = byId(id).value
+    if (key == 'bar1') boombarApplyAccent(document.documentElement, S[key])
     refreshLook()
     dirty = true
     drawNow()
@@ -785,6 +787,7 @@ function bindColor(id, key) {
 }
 
 function syncUI() {
+  boombarApplyAccent(document.documentElement, S.bar1)
   byId('bars').value = S.bars
   byId('lowNote').value = S.lowNote
   byId('q').value = S.q
@@ -804,6 +807,7 @@ function syncUI() {
   byId('barMode').value = S.barMode
   byId('combine').value = S.combine
   byId('bgMode').value = S.bgMode
+  byId('pulseCol0').value = S.pulseCol0
   byId('pulseCol').value = S.pulseCol
   byId('pulseGain').value = S.pulseGain
   byId('pulseMin').value = S.pulseMin

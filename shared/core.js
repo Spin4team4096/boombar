@@ -31,6 +31,21 @@ function mixHex(a, b, t) {
   return `rgb(${c[0]}, ${c[1]}, ${c[2]})`
 }
 
+function boombarApplyAccent(el, color) {
+  if (!el) return
+  if (!/^#[0-9a-f]{6}$/i.test(color || '')) color = '#ff8000'
+  let r = hexRgb(color)
+  let lum = (0.299*r[0]+0.587*r[1]+0.114*r[2])/255
+  el.style.setProperty('--accent', color)
+  el.style.setProperty('--accent-hi', mixHex(color, '#ffffff', 0.18))
+  el.style.setProperty('--accent-bright', mixHex(color, '#ffffff', 0.42))
+  el.style.setProperty('--accent-dark', mixHex(color, '#000000', 0.25))
+  el.style.setProperty('--accent-soft', `rgba(${r[0]}, ${r[1]}, ${r[2]}, .12)`)
+  el.style.setProperty('--accent-faint', `rgba(${r[0]}, ${r[1]}, ${r[2]}, .06)`)
+  el.style.setProperty('--accent-line', `rgba(${r[0]}, ${r[1]}, ${r[2]}, .45)`)
+  el.style.setProperty('--accent-ink', lum > 0.58 ? '#1c0c01' : '#fff8f2')
+}
+
 function bandEnvelope(x, sr, f0, q) {
   let n = x.length, hop = sr/FPS
   let nFrames = Math.ceil(n/hop)
@@ -1168,8 +1183,9 @@ function drawFrameScene(g, mat, B, k, W, H, o) {
     let p = o.pulse && o.pulse.length ? clamp01((o.pulse[k] || 0)*(o.pulseGain != null ? o.pulseGain : 1)) : 0
     let loB = o.pulseMin != null ? o.pulseMin : 0, hiB = o.pulseMax != null ? o.pulseMax : 1
     let pv = loB+p*(hiB-loB)
-    let pc = hexRgb(o.pulseCol || '#c2410c')
-    g.fillStyle = `rgb(${Math.round(pc[0]*pv)}, ${Math.round(pc[1]*pv)}, ${Math.round(pc[2]*pv)})`
+    let c1 = hexRgb(o.pulseCol || '#c2410c'), c0 = hexRgb(o.pulseCol0 || o.pulseCol || '#c2410c')
+    let cr = Math.round((c0[0]+(c1[0]-c0[0])*p)*pv), cg = Math.round((c0[1]+(c1[1]-c0[1])*p)*pv), cb = Math.round((c0[2]+(c1[2]-c0[2])*p)*pv)
+    g.fillStyle = `rgb(${cr}, ${cg}, ${cb})`
     g.fillRect(0, 0, W, H)
   }
   else if (o.bgMode == 'solid') { g.fillStyle = o.bg1; g.fillRect(0, 0, W, H) }

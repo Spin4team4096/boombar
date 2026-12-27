@@ -38,7 +38,16 @@
   </section>
   <aside class="panel">
     <h1>Boombar</h1>
-    <div class="sub">Semitone bars for Lunar's music · 100% local, no login, no uploads</div>
+    <div class="sub">This is a super cool fluid simulation, except the floor is a bouncing boom bar :D</div>
+
+    <div class="sec key-controls">
+      <h2>Key controls</h2>
+      <div class="row two"><label>All colours</label><div class="btn-pair"><button id="setAllColorBtn" class="btn" type="button">Set every colour</button><button id="randomColorBtn" class="btn" type="button">Random</button></div><input id="allColorPicker" type="color" value="#ff8000"></div>
+      <div class="row emphasis" id="dropSizeRow"><label for="dropSize">Droplet size</label><input id="dropSize" type="range" min="25" max="200" step="5" value="75" title="Physics grain: smaller = finer droplets (more particles, fits tighter crevices)"><output id="dropSizeOut"></output></div>
+      <div class="row emphasis" id="shakeRow"><label for="shake">Camera shake</label><input id="shake" type="range" min="0" max="200" step="1" value="32" title="Random camera shake from the pulse &amp; driver; zooms in just enough that the frame never leaves the simulation"><output id="shakeOut"></output></div>
+    </div>
+
+    <div class="sub">I use 25% droplet size for maximum coolness and quality :P</div>
 
     <div class="sec">
       <h2>Bars &amp; pitch</h2>
@@ -61,19 +70,17 @@
 
     <div class="sec">
       <h2>Look</h2>
-      <div class="row two"><label>All colours</label><button id="setAllColorBtn" class="btn" type="button">Set every colour…</button><input id="allColorPicker" type="color" value="#ff8000"></div>
       <div class="row two"><label for="res">Resolution</label><select id="res"><option value="1280x720">1280 × 720</option><option value="1920x1080" selected>1920 × 1080</option><option value="2400x1350">2400 × 1350</option><option value="2880x1620">2880 × 1620</option></select></div>
       <div class="row two"><label for="shape">Style</label><select id="shape"><option value="bars" selected>Boom bars</option><option value="slope">Boom slope</option></select></div>
       <div class="row" id="combineRow"><label for="combine">Combine</label><input id="combine" type="range" min="0" max="100" step="1" value="24" title="0% = raw points at each bar position · 100% = fully smoothed; blends point heights and curve for both bars and slope"><output id="combineOut"></output></div>
       <div class="row two"><label for="barMode">Bar fill</label><select id="barMode"><option value="hgrad">Gradient across bars</option><option value="vgrad">Gradient vertical</option><option value="solid" selected>Solid</option></select></div>
       <div class="colors"><span class="clabel">Bar colours</span><label class="cbox"><input id="bar1" type="color" value="#ff8000"><span id="bar1Lab">Bottom</span></label><label class="cbox" id="bar2Box"><input id="bar2" type="color" value="#ff8000"><span id="bar2Lab">Top</span></label></div>
       <div class="row two"><label for="bgMode">Background</label><select id="bgMode"><option value="pulse" selected>Reactive (bar movement)</option><option value="solid">Solid</option><option value="grad">Gradient</option><option value="transparent">Transparent</option></select></div>
-      <div class="row two" id="pulseRow"><label for="pulseCol">Pulse colour</label><label class="cbox"><input id="pulseCol" type="color" value="#ff8000"><span>Lights up with the music</span></label></div>
+      <div class="colors" id="pulseRow"><span class="clabel">Pulse colours</span><label class="cbox"><input id="pulseCol0" type="color" value="#ff8000"><span>0%</span></label><label class="cbox"><input id="pulseCol" type="color" value="#ff8000"><span>100%</span></label></div>
       <div class="row" id="pulseRangeRow"><label>BG range</label><div class="dual" id="pulseDual"><div class="dual-fill" id="pulseFill"></div><input id="pulseMin" type="range" min="0" max="100" step="1" value="32" aria-label="Background minimum brightness"><input id="pulseMax" type="range" min="0" max="100" step="1" value="64" aria-label="Background maximum brightness"></div><output id="pulseRangeOut"></output></div>
       <div class="row" id="pulseGainRow"><label for="pulseGain">Pulse</label><input id="pulseGain" type="range" min="0" max="200" step="5" value="100"><output id="pulseGainOut"></output></div>
       <div class="row" id="driverRow"><label for="pulseMix">Driver</label><input id="pulseMix" type="range" min="0" max="100" step="1" value="50"><output id="pulseMixOut"></output></div>
       <div class="span-info" id="driverInfo">0% = bar movement · 100% = bar height</div>
-      <div class="row" id="shakeRow"><label for="shake">Camera shake</label><input id="shake" type="range" min="0" max="200" step="1" value="32" title="Random camera shake from the pulse &amp; driver; zooms in just enough that the frame never leaves the simulation"><output id="shakeOut"></output></div>
       <div class="colors" id="bgColorsRow"><span class="clabel" id="bgLabel">Colours</span><label class="cbox" id="bg1Box"><input id="bg1" type="color" value="#ff8000"><span id="bg1Lab">Top</span></label><label class="cbox" id="bg2Box"><input id="bg2" type="color" value="#ff8000"><span>Bottom</span></label></div>
       <div class="row" id="radiusRow"><label for="radius">Rounding</label><input id="radius" type="range" min="0" max="50" step="1" value="0"><output id="radiusOut"></output></div>
       <div class="row"><label for="glow">Glow</label><input id="glow" type="range" min="0" max="40" step="1" value="0"><output id="glowOut"></output></div>
@@ -90,7 +97,6 @@
         <div class="row"><label for="waterSide">Side push</label><input id="waterSide" type="range" min="0" max="250" step="5" value="100" title="Lateral push when the bar pattern shifts sideways (sweeps, sliding notes)"><output id="waterSideOut"></output></div>
         <div class="row"><label for="waterCols">Columns</label><input id="waterCols" type="range" min="32" max="128" step="4" value="96"><output id="waterColsOut"></output></div>
         <div class="row"><label for="waterRows">Rows</label><input id="waterRows" type="range" min="2" max="32" step="1" value="10"><output id="waterRowsOut"></output></div>
-        <div class="row"><label for="dropSize">Droplet size</label><input id="dropSize" type="range" min="25" max="200" step="5" value="75" title="Physics grain: smaller = finer droplets (more particles, fits tighter crevices)"><output id="dropSizeOut"></output></div>
         <div class="span-info" id="waterInfo"></div>
         <div class="row"><label for="waterPush">Bar push</label><input id="waterPush" type="range" min="0" max="3" step="0.1" value="0.7"><output id="waterPushOut"></output></div>
         <div class="row"><label for="waterOpacity">Opacity</label><input id="waterOpacity" type="range" min="15" max="85" step="1" value="64"><output id="waterOpacityOut"></output></div>

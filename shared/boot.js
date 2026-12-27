@@ -51,8 +51,8 @@ function initUI() {
     dirty = true
     drawNow()
   })
-  byId('pulseCol').addEventListener('input', () => {
-    S.pulseCol = byId('pulseCol').value
+  for (let k of ['pulseCol0', 'pulseCol']) byId(k).addEventListener('input', () => {
+    S[k] = byId(k).value
     dirty = true
     drawNow()
   })
@@ -107,15 +107,21 @@ function initUI() {
     refreshLabels()
     if (monitor) monitor.gain.value = S.vol/100
   })
-  byId('setAllColorBtn').addEventListener('click', () => byId('allColorPicker').click())
-  byId('allColorPicker').addEventListener('input', () => {
-    let c = byId('allColorPicker').value
-    for (let k of ['bar1', 'bar2', 'pulseCol', 'waterColor', 'bg1', 'bg2']) {
+  let applyAllColor = c => {
+    for (let k of ['bar1', 'bar2', 'pulseCol0', 'pulseCol', 'waterColor', 'bg1', 'bg2']) {
       S[k] = c
       byId(k).value = c
     }
+    boombarApplyAccent(document.documentElement, c)
     dirty = true
     drawNow()
+  }
+  byId('setAllColorBtn').addEventListener('click', () => byId('allColorPicker').click())
+  byId('allColorPicker').addEventListener('input', () => applyAllColor(byId('allColorPicker').value))
+  byId('randomColorBtn').addEventListener('click', () => {
+    let c = boombarRandomColor()
+    byId('allColorPicker').value = c
+    applyAllColor(c)
   })
   byId('expBtn').addEventListener('click', exportSettings)
   byId('impBtn').addEventListener('click', () => byId('impInput').click())

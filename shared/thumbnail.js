@@ -28,7 +28,7 @@ function boombarRenderSnapshotThumbnail(snap, st, W, H) {
   let o = {
     bgMode: st.bgMode, pulse: st.bgMode == 'pulse' ? pulse2 : null,
     shakePulse: pulse2, shake: st.shake/100, shakeSeed: snap.frame || 0,
-    pulseCol: st.pulseCol, pulseGain: st.pulseGain/100, pulseMin: st.pulseMin/100, pulseMax: st.pulseMax/100,
+    pulseCol0: st.pulseCol0, pulseCol: st.pulseCol, pulseGain: st.pulseGain/100, pulseMin: st.pulseMin/100, pulseMax: st.pulseMax/100,
     bg1: st.bg1, bg2: st.bg2, shape: st.shape, combine: st.combine/100,
     barMode: st.barMode, bar1: st.bar1, bar2: st.bar2, radius: st.radius/100, glow: st.glow,
     curve: st.curve, matte: st.bgMode == 'transparent',

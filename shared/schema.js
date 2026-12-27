@@ -4,7 +4,7 @@ let BOOMBOAR_DEFAULTS = {
   floorPct: 4, topPct: 99.9,
   res: '1920x1080',
   shape: 'bars', combine: 24, barMode: 'solid', bar1: '#ff8000', bar2: '#ff8000',
-  bgMode: 'pulse', pulseCol: '#ff8000', pulseGain: 100, pulseMin: 32, pulseMax: 64, pulseMix: 50, shake: 32, bg1: '#ff8000', bg2: '#ff8000',
+  bgMode: 'pulse', pulseCol0: '#ff8000', pulseCol: '#ff8000', pulseGain: 100, pulseMin: 32, pulseMax: 64, pulseMix: 50, shake: 32, bg1: '#ff8000', bg2: '#ff8000',
   radius: 0, glow: 0,
   water: true, waterPhys: 'slope', waterCols: 96, waterRows: 10, dropSize: 75, blobSize: 100, blobby: 100, waterPush: 0.7, waterOpacity: 64, waterColor: '#ff8000',
   waterSpeed: 1.25, waterGrav: 100, waterSide: 100, endHold: 0,
@@ -12,11 +12,15 @@ let BOOMBOAR_DEFAULTS = {
   vol: 60
 }
 
-let BOOMBOAR_COLOR_KEYS = ['bar1', 'bar2', 'pulseCol', 'bg1', 'bg2', 'waterColor']
+let BOOMBOAR_COLOR_KEYS = ['bar1', 'bar2', 'pulseCol0', 'pulseCol', 'bg1', 'bg2', 'waterColor']
 
 let BOOMBOAR_SIM_KEYS = ['bars', 'lowNote', 'q', 'attack', 'release', 'level', 'iso', 'gate', 'amb', 'curve', 'floorPct', 'topPct', 'combine', 'pulseMix', 'water', 'waterPhys', 'waterCols', 'waterRows', 'waterPush', 'waterSpeed', 'waterGrav', 'waterSide']
 
 let BOOMBOAR_SECTIONS = [
+  {id: 'key', title: 'Key controls', controls: [
+    {key: 'dropSize', label: 'Droplet size', type: 'range', min: 25, max: 200, step: 5, unit: '%'},
+    {key: 'shake', label: 'Camera shake', type: 'range', min: 0, max: 200, step: 1, unit: '%'}
+  ]},
   {id: 'export', title: 'Export', controls: [
     {key: 'enc', label: 'Encoder', type: 'select', options: [['av1', 'AV1 4:4:4 · high quality'], ['av1_420', 'AV1 4:2:0 · high quality'], ['h264', 'H.264 · fast']]},
     {key: 'mp4q', label: 'Quality', type: 'select', options: [['high', 'High (20 Mbps target)'], ['compact', 'Standard (10 Mbps target)']]},
@@ -29,12 +33,12 @@ let BOOMBOAR_SECTIONS = [
     {key: 'bar1', label: 'Bar colour 1', type: 'color'},
     {key: 'bar2', label: 'Bar colour 2', type: 'color'},
     {key: 'bgMode', label: 'Background', type: 'select', options: [['pulse', 'Reactive (bar movement)'], ['solid', 'Solid'], ['grad', 'Gradient'], ['transparent', 'Transparent']]},
-    {key: 'pulseCol', label: 'Pulse colour', type: 'color'},
+    {key: 'pulseCol0', label: 'Pulse 0% colour', type: 'color'},
+    {key: 'pulseCol', label: 'Pulse 100% colour', type: 'color'},
     {key: 'pulseGain', label: 'Pulse', type: 'range', min: 0, max: 200, step: 5, unit: '%'},
     {key: 'pulseMin', label: 'BG min', type: 'range', min: 0, max: 100, step: 1, unit: '%'},
     {key: 'pulseMax', label: 'BG max', type: 'range', min: 0, max: 100, step: 1, unit: '%'},
     {key: 'pulseMix', label: 'Driver', type: 'range', min: 0, max: 100, step: 1, unit: '%'},
-    {key: 'shake', label: 'Camera shake', type: 'range', min: 0, max: 200, step: 1, unit: '%'},
     {key: 'bg1', label: 'BG colour 1', type: 'color'},
     {key: 'bg2', label: 'BG colour 2', type: 'color'},
     {key: 'radius', label: 'Rounding', type: 'range', min: 0, max: 50, step: 1, unit: '%'},
@@ -59,7 +63,6 @@ let BOOMBOAR_SECTIONS = [
     {key: 'waterPhys', label: 'Physics', type: 'select', options: [['slope', 'Slope'], ['bars', 'Bars (legacy)']]},
     {key: 'waterCols', label: 'Columns', type: 'range', min: 32, max: 128, step: 4},
     {key: 'waterRows', label: 'Rows', type: 'range', min: 2, max: 32, step: 1},
-    {key: 'dropSize', label: 'Droplet size', type: 'range', min: 25, max: 200, step: 5, unit: '%'},
     {key: 'blobSize', label: 'Blob size', type: 'range', min: 25, max: 200, step: 5, unit: '%'},
     {key: 'blobby', label: 'Blobbyness', type: 'range', min: 50, max: 200, step: 5, unit: '%'},
     {key: 'waterPush', label: 'Bar push', type: 'range', min: 0, max: 3, step: 0.1},
@@ -114,6 +117,20 @@ function boombarCoerceSettings(src, base) {
   }
   if (out.pulseMin > out.pulseMax) out.pulseMin = out.pulseMax
   return out
+}
+
+function boombarRandomColor() {
+  let h = Math.random()*6
+  let i = Math.floor(h), f = h-i
+  let t = Math.round(f*255), q = 255-t
+  let c
+  if (i == 0) c = [255, t, 0]
+  else if (i == 1) c = [q, 255, 0]
+  else if (i == 2) c = [0, 255, t]
+  else if (i == 3) c = [0, q, 255]
+  else if (i == 4) c = [t, 0, 255]
+  else c = [255, 0, q]
+  return '#'+c.map(x => x.toString(16).padStart(2, '0')).join('')
 }
 
 function boombarSimKey(settings, frame) {
