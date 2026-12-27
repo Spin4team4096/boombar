@@ -1183,8 +1183,8 @@ function drawFrameScene(g, mat, B, k, W, H, o) {
     let p = o.pulse && o.pulse.length ? clamp01((o.pulse[k] || 0)*(o.pulseGain != null ? o.pulseGain : 1)) : 0
     let loB = o.pulseMin != null ? o.pulseMin : 0, hiB = o.pulseMax != null ? o.pulseMax : 1
     let pv = loB+p*(hiB-loB)
-    let c1 = hexRgb(o.pulseCol || '#c2410c'), c0 = hexRgb(o.pulseCol0 || o.pulseCol || '#c2410c')
-    let cr = Math.round((c0[0]+(c1[0]-c0[0])*p)*pv), cg = Math.round((c0[1]+(c1[1]-c0[1])*p)*pv), cb = Math.round((c0[2]+(c1[2]-c0[2])*p)*pv)
+    let c1 = hexRgb(o.pulseCol || '#c2410c'), c0 = hexRgb(o.pulseCol0 || '#000000')
+    let cr = Math.round(c0[0]+(c1[0]-c0[0])*pv), cg = Math.round(c0[1]+(c1[1]-c0[1])*pv), cb = Math.round(c0[2]+(c1[2]-c0[2])*pv)
     g.fillStyle = `rgb(${cr}, ${cg}, ${cb})`
     g.fillRect(0, 0, W, H)
   }

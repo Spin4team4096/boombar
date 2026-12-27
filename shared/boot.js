@@ -108,7 +108,7 @@ function initUI() {
     if (monitor) monitor.gain.value = S.vol/100
   })
   let applyAllColor = c => {
-    for (let k of ['bar1', 'bar2', 'pulseCol0', 'pulseCol', 'waterColor', 'bg1', 'bg2']) {
+    for (let k of ['bar1', 'bar2', 'pulseCol', 'waterColor', 'bg1', 'bg2']) {
       S[k] = c
       byId(k).value = c
     }

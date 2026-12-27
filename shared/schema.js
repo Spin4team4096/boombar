@@ -4,7 +4,7 @@ let BOOMBOAR_DEFAULTS = {
   floorPct: 4, topPct: 99.9,
   res: '1920x1080',
   shape: 'bars', combine: 24, barMode: 'solid', bar1: '#ff8000', bar2: '#ff8000',
-  bgMode: 'pulse', pulseCol0: '#ff8000', pulseCol: '#ff8000', pulseGain: 100, pulseMin: 32, pulseMax: 64, pulseMix: 50, shake: 32, bg1: '#ff8000', bg2: '#ff8000',
+  bgMode: 'pulse', pulseCol0: '#000000', pulseCol: '#ff8000', pulseGain: 100, pulseMin: 32, pulseMax: 64, pulseMix: 50, shake: 32, bg1: '#ff8000', bg2: '#ff8000',
   radius: 0, glow: 0,
   water: true, waterPhys: 'slope', waterCols: 96, waterRows: 10, dropSize: 75, blobSize: 100, blobby: 100, waterPush: 0.7, waterOpacity: 64, waterColor: '#ff8000',
   waterSpeed: 1.25, waterGrav: 100, waterSide: 100, endHold: 0,
@@ -12,7 +12,7 @@ let BOOMBOAR_DEFAULTS = {
   vol: 60
 }
 
-let BOOMBOAR_COLOR_KEYS = ['bar1', 'bar2', 'pulseCol0', 'pulseCol', 'bg1', 'bg2', 'waterColor']
+let BOOMBOAR_COLOR_KEYS = ['bar1', 'bar2', 'pulseCol', 'bg1', 'bg2', 'waterColor']
 
 let BOOMBOAR_SIM_KEYS = ['bars', 'lowNote', 'q', 'attack', 'release', 'level', 'iso', 'gate', 'amb', 'curve', 'floorPct', 'topPct', 'combine', 'pulseMix', 'water', 'waterPhys', 'waterCols', 'waterRows', 'waterPush', 'waterSpeed', 'waterGrav', 'waterSide']
 
