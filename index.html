@@ -17,13 +17,16 @@
         <input id="fileInput" type="file" accept="audio/*,.mp3,.wav,.flac,.ogg,.opus,.m4a,.aac" hidden>
         <span id="songInfo" class="song-info">No song loaded</span>
         <span id="status" class="status"></span>
+        <button id="simBtn" class="btn sim-btn" type="button" disabled title="Change a setting to simulate">Simulate</button>
       </div>
-      <div class="canvas-wrap" id="canvasWrap">
-        <canvas id="view" width="1920" height="1080"></canvas>
-        <div class="drop-overlay" id="dropOverlay">
-          <div class="drop-box">
-            <div class="drop-title">Drop an audio file here</div>
-            <div class="drop-sub">or click “Open audio…” — MP3, WAV, FLAC, OGG, M4A</div>
+      <div class="canvas-box">
+        <div class="canvas-wrap" id="canvasWrap">
+          <canvas id="view" width="1920" height="1080"></canvas>
+          <div class="drop-overlay" id="dropOverlay">
+            <div class="drop-box">
+              <div class="drop-title">Drop an audio file here</div>
+              <div class="drop-sub">or click “Open audio…” — MP3, WAV, FLAC, OGG, M4A</div>
+            </div>
           </div>
         </div>
         <div class="progress" id="progress"><div id="progressBar"></div></div>
@@ -97,6 +100,7 @@
         <div class="row"><label for="waterGrav">Gravity</label><input id="waterGrav" type="range" min="0" max="200" step="5" value="100" title="Gravity multiplier — 0% = zero gravity"><output id="waterGravOut"></output></div>
         <div class="row"><label for="waterVelX">X velocity</label><input id="waterVelX" type="range" min="25" max="400" step="5" value="100" title="Multiplies horizontal water velocity — 100% = normal"><output id="waterVelXOut"></output></div>
         <div class="row"><label for="waterVelY">Y velocity</label><input id="waterVelY" type="range" min="25" max="400" step="5" value="100" title="Multiplies vertical water velocity — 100% = normal"><output id="waterVelYOut"></output></div>
+        <div class="row"><label for="waterStick">Stickiness</label><input id="waterStick" type="range" min="0" max="300" step="5" value="0" title="How strongly water clings to slopes and bars — 0% = none, 100% = normal"><output id="waterStickOut"></output></div>
         <div class="row"><label for="waterCols">Columns</label><input id="waterCols" type="range" min="32" max="128" step="4" value="96"><output id="waterColsOut"></output></div>
         <div class="row"><label for="waterRows">Rows</label><input id="waterRows" type="range" min="2" max="32" step="1" value="10"><output id="waterRowsOut"></output></div>
         <div class="span-info" id="waterInfo"></div>

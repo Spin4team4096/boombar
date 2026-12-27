@@ -106,7 +106,7 @@
       window.__bbCancelThumb = false
       res = await simulateWater(mat, B, target+1, {
         curve: S.curve, combine: S.combine/100, phys: S.waterPhys, cols: S.waterCols, rows: S.waterRows,
-        dropSize: 25, velX: S.waterVelX/100, velY: S.waterVelY/100, speed: S.waterSpeed, grav: S.waterGrav/100,
+        dropSize: 25, velX: S.waterVelX/100, velY: S.waterVelY/100, stick: S.waterStick/100, speed: S.waterSpeed, grav: S.waterGrav/100,
         captureFrom: capFrom, captureTo: target
       }, p => emit({stage: 'water', progress: p, message: `Simulating thumbnail… ${Math.round(p*100)}%`}), () => window.__bbCancelThumb === true)
       if (!res || window.__bbCancelThumb) {

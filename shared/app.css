@@ -18,6 +18,10 @@ body { background: radial-gradient(1200px 700px at 18% -10%, #1c120b 0%, #0b0806
 .song-info { flex: 1; min-width: 0; font-size: 12.5px; color: #c9b9a8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .status { font-size: 12px; color: #95826f; white-space: nowrap }
 .status.err { color: #ff7b6b }
+.sim-btn { flex: none; border-color: var(--accent-line); font-weight: 700 }
+.sim-btn.pending { background: linear-gradient(180deg, var(--accent-bright), var(--accent)); border-color: var(--accent-bright); color: var(--accent-ink); animation: simPulse 1.4s ease-in-out infinite }
+.sim-btn:disabled { box-shadow: none }
+@keyframes simPulse { 0%, 100% { box-shadow: 0 0 4px var(--accent-line) } 50% { box-shadow: 0 0 18px var(--accent-line) } }
 .canvas-wrap { position: relative; width: 100%; aspect-ratio: 16/9; border-radius: 0; overflow: hidden; background: #000; box-shadow: 0 14px 44px rgba(0, 0, 0, .5) }
 .canvas-wrap.checker { background-color: #1b1612; background-image: linear-gradient(45deg, #2a211b 25%, transparent 25%, transparent 75%, #2a211b 75%), linear-gradient(45deg, #2a211b 25%, transparent 25%, transparent 75%, #2a211b 75%); background-size: 24px 24px; background-position: 0 0, 12px 12px }
 .canvas-wrap.dragover { outline: 2px solid var(--accent-hi); outline-offset: 2px }
@@ -28,7 +32,8 @@ canvas#view { display: block; width: 100%; height: 100% }
 .drop-box { text-align: center; padding: 18px 28px; border: 1.5px dashed var(--accent-line); border-radius: 14px; background: rgba(16, 10, 6, .66) }
 .drop-title { font-size: 16px; font-weight: 600; color: #ffe7cf }
 .drop-sub { font-size: 12px; color: #b8a18a; margin-top: 3px }
-.progress { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255, 255, 255, .07); opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 3 }
+.canvas-box { display: flex; flex-direction: column; width: 100% }
+.progress { width: 100%; height: 5px; background: #2a1e15; border-radius: 0; overflow: hidden; opacity: 0; transition: opacity .2s; pointer-events: none }
 .progress.on { opacity: 1 }
 #progressBar { height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--accent-bright)); transition: width .1s linear }
 .transport { display: flex; align-items: center; gap: 12px }

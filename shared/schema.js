@@ -7,7 +7,7 @@ let BOOMBOAR_DEFAULTS = {
   bgMode: 'pulse', pulseCol0: '#000000', pulseCol: '#ff8000', pulseGain: 100, pulseMin: 32, pulseMax: 64, pulseMix: 50, shake: 32, bg1: '#ff8000', bg2: '#ff8000',
   radius: 0, glow: 0,
   water: true, waterPhys: 'slope', waterCols: 96, waterRows: 10, dropSize: 75, blobSize: 100, blobby: 100, waterOpacity: 64, waterColor: '#ff8000',
-  waterSpeed: 1.25, waterGrav: 100, waterVelX: 100, waterVelY: 100, endHold: 0,
+  waterSpeed: 1.25, waterGrav: 100, waterVelX: 100, waterVelY: 100, waterStick: 0, endHold: 0,
   enc: 'h264', mp4q: 'high', ffCodec: 'h264', ffPreset: 'slow', ffCrf: 16, ffChroma: '420',
   renderPct: 100,
   vol: 60
@@ -15,7 +15,7 @@ let BOOMBOAR_DEFAULTS = {
 
 let BOOMBOAR_COLOR_KEYS = ['bar1', 'bar2', 'pulseCol', 'bg1', 'bg2', 'waterColor']
 
-let BOOMBOAR_SIM_KEYS = ['bars', 'lowNote', 'q', 'attack', 'release', 'level', 'iso', 'gate', 'amb', 'curve', 'floorPct', 'topPct', 'combine', 'pulseMix', 'water', 'waterPhys', 'waterCols', 'waterRows', 'waterSpeed', 'waterGrav', 'waterVelX', 'waterVelY']
+let BOOMBOAR_SIM_KEYS = ['bars', 'lowNote', 'q', 'attack', 'release', 'level', 'iso', 'gate', 'amb', 'curve', 'floorPct', 'topPct', 'combine', 'pulseMix', 'water', 'waterPhys', 'waterCols', 'waterRows', 'waterSpeed', 'waterGrav', 'waterVelX', 'waterVelY', 'waterStick']
 
 let BOOMBOAR_SECTIONS = [
   {id: 'key', title: 'Key controls', controls: [
@@ -71,6 +71,7 @@ let BOOMBOAR_SECTIONS = [
     {key: 'waterGrav', label: 'Gravity', type: 'range', min: 0, max: 200, step: 5, unit: '%'},
     {key: 'waterVelX', label: 'X velocity', type: 'range', min: 25, max: 400, step: 5, unit: '%'},
     {key: 'waterVelY', label: 'Y velocity', type: 'range', min: 25, max: 400, step: 5, unit: '%'},
+    {key: 'waterStick', label: 'Stickiness', type: 'range', min: 0, max: 300, step: 5, unit: '%'},
     {key: 'waterColor', label: 'Water colour', type: 'color'}
   ]}
 ]

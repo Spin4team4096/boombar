@@ -120,6 +120,7 @@ function initUI() {
   }
   byId('setAllColorBtn').addEventListener('click', () => byId('allColorPicker').click())
   byId('allColorPicker').addEventListener('input', () => applyAllColor(byId('allColorPicker').value))
+  byId('simBtn').addEventListener('click', () => runPendingSimulation())
   byId('randomColorBtn').addEventListener('click', () => {
     let c = boombarRandomColor()
     byId('allColorPicker').value = c
@@ -141,7 +142,7 @@ function initUI() {
   })
   byId('curve').addEventListener('change', () => {
     S.curve = parseFloat(byId('curve').value)
-    if (!live && S.water) queueWater(0)
+    if (!live && S.water) markPending('water')
   })
   byId('waterOn').addEventListener('change', () => {
     S.water = byId('waterOn').checked
@@ -154,8 +155,9 @@ function initUI() {
       drawNow()
       return
     }
-    if (S.water) queueWater(0)
+    if (S.water) markPending('water')
     else {
+      clearPending('water')
       invalidateWater()
       setProgress(0)
       dirty = true
@@ -208,7 +210,7 @@ function initUI() {
     refreshLabels()
     waterSettingsChanged()
   })
-  for (let id of ['waterVelX', 'waterVelY']) {
+  for (let id of ['waterVelX', 'waterVelY', 'waterStick']) {
     byId(id).addEventListener('input', () => {
       S[id] = parseFloat(byId(id).value)
       refreshLabels()
@@ -226,7 +228,7 @@ function initUI() {
   byId('endHold').addEventListener('change', () => {
     S.endHold = parseFloat(byId('endHold').value)
     refreshLabels()
-    if (!live) applyEndHoldChange()
+    if (!live) markPending('endHold')
   })
   byId('renderPct').addEventListener('input', () => {
     S.renderPct = parseFloat(byId('renderPct').value)
@@ -235,7 +237,7 @@ function initUI() {
   byId('renderPct').addEventListener('change', () => {
     S.renderPct = parseFloat(byId('renderPct').value)
     refreshLabels()
-    if (!live) applyRenderPctChange()
+    if (!live) markPending('renderPct')
   })
   byId('waterOpacity').addEventListener('input', () => {
     S.waterOpacity = parseFloat(byId('waterOpacity').value)

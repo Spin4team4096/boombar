@@ -31,6 +31,7 @@ let pulse = null
 let baseMat = null
 let baseFrames = 0
 let autoHoldDone = false
+let simPending = {bars: false, process: false, renderPct: false, endHold: false, water: false}
 let totalDur = 0
 let live = null
 let micStarting = false
@@ -81,6 +82,7 @@ function refreshLabels() {
   setText('waterGravOut', `${S.waterGrav}%`)
   setText('waterVelXOut', `${S.waterVelX}%`)
   setText('waterVelYOut', `${S.waterVelY}%`)
+  setText('waterStickOut', `${S.waterStick}%`)
   setText('endHoldOut', fmtHold(S.endHold))
   byId('endHold').value = S.endHold
   setText('renderPctOut', `${renderPctValue()}%`)
@@ -316,7 +318,7 @@ async function autoHoldProbe(id, tAna, tProc) {
   setStatus('Auto-settling water…')
   setProgress(0.02)
   let t0 = performance.now()
-  let probe = await simulateWater(extMat, B, extF, {curve: S.curve, combine: S.combine/100, phys: S.waterPhys, cols: S.waterCols, rows: S.waterRows, dropSize: S.dropSize, velX: S.waterVelX/100, velY: S.waterVelY/100, speed: S.waterSpeed, grav: S.waterGrav/100, rest: {from: lastAct+1, hold: Math.round(FPS/2), margin: 15}},
+  let probe = await simulateWater(extMat, B, extF, {curve: S.curve, combine: S.combine/100, phys: S.waterPhys, cols: S.waterCols, rows: S.waterRows, dropSize: S.dropSize, velX: S.waterVelX/100, velY: S.waterVelY/100, stick: S.waterStick/100, speed: S.waterSpeed, grav: S.waterGrav/100, rest: {from: lastAct+1, hold: Math.round(FPS/2), margin: 15}},
     p => { if (id == anRunId) setProgress(Math.max(0.02, Math.min(0.99, p))) },
     () => id != anRunId)
   if (id != anRunId) return
@@ -340,10 +342,25 @@ async function autoHoldProbe(id, tAna, tProc) {
   if (S.water && !reuse) queueWater(0)
 }
 
+function restartAnalysisForSettings() {
+  if (!song || rendering) return
+  anRunId++
+  analysisBusy = false
+  autoHoldDone = false
+  invalidateWater()
+  setProgress(0)
+  if (playing) { killSrc(); playing = false }
+  playOffset = 0
+  frameIdx = 0
+  runAnalysis(renderPctValue() >= 100)
+}
+
 function applyRenderPctChange() {
-  if (!song || !baseMat || analysisBusy || rendering) return
+  if (!song || rendering) return
   S.renderPct = renderPctValue()
   refreshLabels()
+  if (analysisBusy) { restartAnalysisForSettings(); return }
+  if (!baseMat) return
   if (S.renderPct >= 100 && !autoHoldDone) { invalidateWater(); runAnalysis(true); return }
   if (playing) { killSrc(); playing = false }
   playOffset = 0
@@ -359,17 +376,8 @@ function applyRenderPctChange() {
 }
 
 function scheduleReprocess() {
-  if (!raw || reprocPending) return
-  reprocPending = true
-  requestAnimationFrame(() => {
-    reprocPending = false
-    if (!raw) return
-    baseMat = processRaw(raw, baseFrames, S)
-    rebuildTimeline(null)
-    dirty = true
-    if (S.water) queueWater(160)
-    else drawNow()
-  })
+  if (!song || live) return
+  markPending('process')
 }
 
 function invalidateWater() {
@@ -412,7 +420,7 @@ async function runWater() {
   updateControls()
   setStatus('Simulating water…')
   let t0 = performance.now()
-  let res = await simulateWater(mat, matB, nFrames, {curve: S.curve, combine: S.combine/100, phys: S.waterPhys, cols: S.waterCols, rows: S.waterRows, dropSize: S.dropSize, velX: S.waterVelX/100, velY: S.waterVelY/100, speed: S.waterSpeed, grav: S.waterGrav/100},
+  let res = await simulateWater(mat, matB, nFrames, {curve: S.curve, combine: S.combine/100, phys: S.waterPhys, cols: S.waterCols, rows: S.waterRows, dropSize: S.dropSize, velX: S.waterVelX/100, velY: S.waterVelY/100, stick: S.waterStick/100, speed: S.waterSpeed, grav: S.waterGrav/100},
     p => { if (id == waterRunId) setProgress(Math.max(0.01, Math.min(0.99, p))) },
     () => id != waterRunId || rendering)
   if (id != waterRunId) return
@@ -485,6 +493,7 @@ async function loadFile(file, opts) {
   baseMat = null
   baseFrames = 0
   autoHoldDone = false
+  resetPending()
   totalDur = 0
   S.endHold = 0
   song = null
@@ -651,6 +660,100 @@ function updateTimeUI(t) {
   if (!seekDrag) byId('seek').value = d > 0 ? Math.round(t/d*1000) : 0
 }
 
+function anyPending() {
+  return simPending.bars || simPending.process || simPending.renderPct || simPending.endHold || simPending.water
+}
+
+function updateSimButton() {
+  let b = byId('simBtn')
+  if (!b) return
+  let on = !!song && !rendering && !live && anyPending()
+  b.classList.toggle('pending', on)
+  b.disabled = !on
+  b.title = on ? 'Apply changed settings and simulate' : 'Change a setting to simulate'
+}
+
+function markPending(kind) {
+  if (!song || live || rendering) return
+  simPending[kind] = true
+  updateSimButton()
+  updateControls()
+}
+
+function clearPending(kind) {
+  if (!simPending[kind]) return
+  simPending[kind] = false
+  updateSimButton()
+  updateControls()
+}
+
+function resetPending() {
+  simPending = {bars: false, process: false, renderPct: false, endHold: false, water: false}
+  updateSimButton()
+}
+
+function runPendingSimulation() {
+  if (!song || rendering || live) return
+  let p = {...simPending}
+  if (!p.bars && !p.process && !p.renderPct && !p.endHold && !p.water) return
+  resetPending()
+  if (analysisBusy) {
+    anRunId++
+    analysisBusy = false
+    autoHoldDone = false
+    invalidateWater()
+    setProgress(0)
+    if (playing) { killSrc(); playing = false }
+    playOffset = 0
+    frameIdx = 0
+    runAnalysis(renderPctValue() >= 100)
+    return
+  }
+  if (p.bars) {
+    autoHoldDone = false
+    if (playing) { killSrc(); playing = false }
+    playOffset = 0
+    frameIdx = 0
+    invalidateWater()
+    setProgress(0)
+    runAnalysis(renderPctValue() >= 100)
+    return
+  }
+  let processed = false
+  if (p.process) {
+    if (!raw) {
+      autoHoldDone = false
+      invalidateWater()
+      runAnalysis(renderPctValue() >= 100)
+      return
+    }
+    baseMat = processRaw(raw, baseFrames, S)
+    processed = true
+  }
+  if (p.renderPct) { applyRenderPctChange(); return }
+  if (p.endHold) { applyEndHoldChange(); return }
+  if (processed) {
+    rebuildTimeline(null)
+    dirty = true
+    updateControls()
+    drawNow()
+    updateTimeUI(currentTime())
+    if (S.water) queueWater(0)
+    else setStatus(`Ready · ${matB} bars · hold ${fmtHold(S.endHold)}`)
+    return
+  }
+  if (p.water) {
+    if (S.water) queueWater(0)
+    else {
+      invalidateWater()
+      setProgress(0)
+      dirty = true
+      updateControls()
+      drawNow()
+    }
+  }
+}
+
 function updateControls() {
   let hasSong = !!song, ready = !!mat
   let lock = rendering
@@ -660,14 +763,15 @@ function updateControls() {
   byId('playBtn').disabled = !hasSong || lock || liveOn || (analysisBusy && !mat)
   byId('seek').disabled = !hasSong || lock || liveOn || (analysisBusy && !mat)
   byId('openBtn').disabled = lock || liveOn
-  byId('mp4Btn').disabled = !ready || analysisBusy || waterBusy || rendering || liveOn
-  byId('pngBtn').disabled = ((!ready && !liveOn) || rendering)
-  for (let id of ['bars', 'lowNote', 'q', 'res', 'attack', 'release', 'level', 'iso', 'gate', 'amb', 'curve', 'floorPct', 'topPct', 'pulseGain', 'pulseMin', 'pulseMax', 'pulseMix', 'shake', 'shape', 'combine', 'waterOn', 'waterPhys', 'waterCols', 'waterRows', 'dropSize', 'blobSize', 'blobby', 'waterOpacity', 'waterColor', 'waterSpeed', 'waterGrav', 'waterVelX', 'waterVelY', 'endHold', 'renderPct', 'enc', 'mp4q', 'ffCodec', 'ffPreset', 'ffCrf', 'ffChroma']) byId(id).disabled = lock
+  byId('mp4Btn').disabled = !ready || analysisBusy || waterBusy || rendering || liveOn || anyPending()
+  byId('pngBtn').disabled = ((!ready && !liveOn) || rendering || anyPending())
+  for (let id of ['bars', 'lowNote', 'q', 'res', 'attack', 'release', 'level', 'iso', 'gate', 'amb', 'curve', 'floorPct', 'topPct', 'pulseGain', 'pulseMin', 'pulseMax', 'pulseMix', 'shake', 'shape', 'combine', 'waterOn', 'waterPhys', 'waterCols', 'waterRows', 'dropSize', 'blobSize', 'blobby', 'waterOpacity', 'waterColor', 'waterSpeed', 'waterGrav', 'waterVelX', 'waterVelY', 'waterStick', 'endHold', 'renderPct', 'enc', 'mp4q', 'ffCodec', 'ffPreset', 'ffCrf', 'ffChroma']) byId(id).disabled = lock
   if (liveOn) { byId('endHold').disabled = true; byId('renderPct').disabled = true }
   if (rendering) for (let e of document.querySelectorAll('.panel input, .panel select, .panel button')) e.disabled = true
   setText('micBtn', liveOn ? 'Stop mic' : 'Live mic')
   byId('micBtn').classList.toggle('mic-on', liveOn)
   setText('playBtn', playing ? '⏸' : '▶')
+  updateSimButton()
   refreshEncoderUI()
 }
 
@@ -722,7 +826,7 @@ function saveVol() {
 }
 
 function pullNumericValues() {
-  for (let id of ['bars', 'lowNote', 'q', 'attack', 'release', 'level', 'iso', 'gate', 'amb', 'curve', 'floorPct', 'topPct', 'pulseGain', 'pulseMin', 'pulseMax', 'pulseMix', 'shake', 'combine', 'radius', 'glow', 'waterCols', 'waterRows', 'dropSize', 'blobSize', 'blobby', 'waterOpacity', 'waterSpeed', 'waterGrav', 'waterVelX', 'waterVelY', 'endHold', 'renderPct', 'ffCrf']) S[id] = parseFloat(byId(id).value)
+  for (let id of ['bars', 'lowNote', 'q', 'attack', 'release', 'level', 'iso', 'gate', 'amb', 'curve', 'floorPct', 'topPct', 'pulseGain', 'pulseMin', 'pulseMax', 'pulseMix', 'shake', 'combine', 'radius', 'glow', 'waterCols', 'waterRows', 'dropSize', 'blobSize', 'blobby', 'waterOpacity', 'waterSpeed', 'waterGrav', 'waterVelX', 'waterVelY', 'waterStick', 'endHold', 'renderPct', 'ffCrf']) S[id] = parseFloat(byId(id).value)
 }
 
 function exportSettings() {
@@ -754,6 +858,7 @@ function applyImportedSettings(data) {
   if (!['1280x720', '1920x1080', '2400x1350', '2880x1620'].includes(S.res)) S.res = DEFAULTS.res
   S.waterVelX = Math.max(25, Math.min(400, isFinite(Number(S.waterVelX)) ? Number(S.waterVelX) : 100))
   S.waterVelY = Math.max(25, Math.min(400, isFinite(Number(S.waterVelY)) ? Number(S.waterVelY) : 100))
+  S.waterStick = Math.max(0, Math.min(300, isFinite(Number(S.waterStick)) ? Number(S.waterStick) : 0))
   S.renderPct = Math.max(1, Math.min(100, isFinite(Number(S.renderPct)) ? Number(S.renderPct) : 100))
   for (let k of ['bar1', 'bar2', 'bg1', 'bg2', 'pulseCol0', 'pulseCol', 'waterColor']) if (!/^#[0-9a-f]{6}$/i.test(S[k])) S[k] = DEFAULTS[k]
   syncUI()
@@ -763,6 +868,7 @@ function applyImportedSettings(data) {
   refreshLook()
   refreshWaterUI()
   applyRes()
+  resetPending()
   updateControls()
   if (live) restartLiveEngine()
   else if (song) runAnalysis(false)
@@ -796,7 +902,7 @@ function bindSlow(id, key) {
     S[key] = parseFloat(byId(id).value)
     refreshLabels()
     if (live) { restartLiveEngine(); return }
-    if (song) runAnalysis(false)
+    if (song) markPending('bars')
     else { dirty = true; drawNow() }
   })
 }
@@ -863,6 +969,7 @@ function syncUI() {
   byId('waterGrav').value = S.waterGrav
   byId('waterVelX').value = S.waterVelX
   byId('waterVelY').value = S.waterVelY
+  byId('waterStick').value = S.waterStick
   byId('endHold').value = S.endHold
   byId('waterOpacity').value = S.waterOpacity
   byId('waterColor').value = S.waterColor
